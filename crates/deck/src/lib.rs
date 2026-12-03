@@ -1,0 +1,325 @@
+//! Driver for the Fifine Control Deck (VID 0x3142, PID 0x0060).
+//!
+//! The hardware is a Mirabox/HotSpotek "Stream Dock" with 15 LCD keys (3 rows x 5 columns).
+//! Everything here was confirmed against a real device:
+//!
+//! * the control channel is the HID interface with usage page `0xFFA0`;
+//! * output reports are 1024 bytes and input reports 512 bytes (plus the report-id byte);
+//! * commands start with `CRT\0\0`; key images are 128x128 JPEGs rotated 180 degrees (measured on the D6);
+//! * input reports look like `ACK\0\0OK\0\0 <key> <state>` with state 1 = pressed, 0 = released;
+//! * the two directions number the keys differently (both left to right):
+//!   image ids 1..=15 start at the **bottom** row, input ids 1..=15 start at the **top** row.
+//!
+//! Callers work with [`KeyPos`] (row 0 = top row, as the user sees it); the device numbering
+//! is handled by [`KeyPos::image_id`] and [`KeyPos::from_input_id`].
+
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use hidapi::{HidApi, HidDevice};
+use image::{codecs::jpeg::JpegEncoder, imageops, RgbImage};
+
+pub const VENDOR_ID: u16 = 0x3142;
+pub const PRODUCT_ID: u16 = 0x0060;
+pub const CONTROL_USAGE_PAGE: u16 = 0xFFA0;
+
+pub const ROWS: u8 = 3;
+pub const COLS: u8 = 5;
+pub const KEY_COUNT: u8 = ROWS * COLS;
+/// Side of the square key image in pixels.
+pub const KEY_IMAGE_SIZE: u32 = 128;
+
+/// Output report payload size (without the report-id byte).
+const OUT_PAYLOAD: usize = 1024;
+/// Input report payload size (without the report-id byte).
+const IN_PAYLOAD: usize = 512;
+const JPEG_QUALITY: u8 = 90;
+
+/// A key position as the user sees the deck: row 0 is the top row, col 0 the left column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyPos {
+    pub row: u8,
+    pub col: u8,
+}
+
+impl KeyPos {
+    pub fn new(row: u8, col: u8) -> Self {
+        assert!(row < ROWS && col < COLS, "key position out of range");
+        Self { row, col }
+    }
+
+    /// Index in reading order (0 = top-left, 14 = bottom-right).
+    pub fn index(self) -> usize {
+        (self.row * COLS + self.col) as usize
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::new((index / COLS as usize) as u8, (index % COLS as usize) as u8)
+    }
+
+    pub fn all() -> impl Iterator<Item = KeyPos> {
+        (0..KEY_COUNT as usize).map(Self::from_index)
+    }
+
+    /// Key number used when sending images and clear commands (rows counted from the bottom).
+    pub fn image_id(self) -> u8 {
+        (ROWS - 1 - self.row) * COLS + self.col + 1
+    }
+
+    /// Key number reported in input events (rows counted from the top).
+    pub fn input_id(self) -> u8 {
+        self.row * COLS + self.col + 1
+    }
+
+    pub fn from_input_id(id: u8) -> Option<Self> {
+        if id == 0 || id > KEY_COUNT {
+            return None;
+        }
+        Some(Self::from_index((id - 1) as usize))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeckEvent {
+    Pressed(KeyPos),
+    Released(KeyPos),
+}
+
+/// Parses one input report payload (without the report-id byte).
+pub fn parse_input(data: &[u8]) -> Option<DeckEvent> {
+    if data.len() < 11 || &data[..3] != b"ACK" {
+        return None;
+    }
+    let pos = KeyPos::from_input_id(data[9])?;
+    Some(match data[10] {
+        0 => DeckEvent::Released(pos),
+        _ => DeckEvent::Pressed(pos),
+    })
+}
+
+/// Builds a `CRT\0\0<cmd>` command payload.
+fn crt(cmd: &[u8]) -> Vec<u8> {
+    let mut v = b"CRT\0\0".to_vec();
+    v.extend_from_slice(cmd);
+    v
+}
+
+pub mod commands {
+    use super::crt;
+
+    pub fn wake() -> Vec<u8> {
+        crt(b"DIS")
+    }
+    pub fn brightness(percent: u8) -> Vec<u8> {
+        crt(&[b'L', b'I', b'G', 0, 0, percent.min(100)])
+    }
+    pub fn clear_all() -> Vec<u8> {
+        crt(&[b'C', b'L', b'E', 0, 0, 0, 0xff])
+    }
+    pub fn clear_key(image_id: u8) -> Vec<u8> {
+        crt(&[b'C', b'L', b'E', 0, 0, 0, image_id])
+    }
+    /// Commits pending images to the screens.
+    pub fn flush() -> Vec<u8> {
+        crt(b"STP")
+    }
+    pub fn keep_alive() -> Vec<u8> {
+        crt(b"CONNECT")
+    }
+    /// Header announcing `len` bytes of JPEG data for `image_id`.
+    pub fn image_header(image_id: u8, len: usize) -> Vec<u8> {
+        let mut cmd = b"BAT".to_vec();
+        cmd.extend_from_slice(&(len as u32).to_be_bytes());
+        cmd.push(image_id);
+        crt(&cmd)
+    }
+}
+
+/// Converts any RGB image to the JPEG the device expects (128x128, rotated 180 degrees).
+pub fn encode_key_image(img: &RgbImage) -> Result<Vec<u8>> {
+    encode_key_image_with(img, JPEG_QUALITY, 0)
+}
+
+/// Like [`encode_key_image`] with a JPEG quality and an extra clockwise turn (0/90/180/270)
+/// for decks mounted sideways. Animations use a lower quality to save USB bandwidth.
+pub fn encode_key_image_with(img: &RgbImage, quality: u8, turn: u16) -> Result<Vec<u8>> {
+    let turned = match turn % 360 {
+        90 => imageops::rotate90(img),
+        180 => imageops::rotate180(img),
+        270 => imageops::rotate270(img),
+        _ => img.clone(),
+    };
+    let img = &turned;
+    let sized = if img.dimensions() == (KEY_IMAGE_SIZE, KEY_IMAGE_SIZE) {
+        img.clone()
+    } else {
+        imageops::resize(img, KEY_IMAGE_SIZE, KEY_IMAGE_SIZE, imageops::FilterType::Lanczos3)
+    };
+    let rotated = imageops::rotate180(&sized);
+    let mut out = Vec::with_capacity(8 * 1024);
+    JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(&rotated)
+        .context("encoding key image")?;
+    Ok(out)
+}
+
+pub struct Deck {
+    dev: HidDevice,
+    serial: Option<String>,
+}
+
+/// Serial numbers of every connected deck.
+pub fn list_serials() -> Vec<String> {
+    let Ok(api) = HidApi::new() else { return Vec::new() };
+    let mut serials: Vec<String> = api
+        .device_list()
+        .filter(|d| d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID && d.usage_page() == CONTROL_USAGE_PAGE)
+        .map(|d| d.serial_number().unwrap_or("").to_string())
+        .collect();
+    serials.dedup();
+    serials
+}
+
+impl Deck {
+    /// Opens the first connected deck. Fails if the fifine app is holding the device.
+    pub fn open() -> Result<Self> {
+        Self::open_preferred(None)
+    }
+
+    /// Opens the deck with this serial number if it is connected, otherwise the first one.
+    pub fn open_preferred(serial: Option<&str>) -> Result<Self> {
+        let api = HidApi::new().context("initialising hidapi")?;
+        let is_deck = |d: &&hidapi::DeviceInfo| {
+            d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID && d.usage_page() == CONTROL_USAGE_PAGE
+        };
+        let info = serial
+            .and_then(|s| api.device_list().filter(is_deck).find(|d| d.serial_number() == Some(s)))
+            .or_else(|| api.device_list().find(is_deck))
+            .ok_or_else(|| anyhow!("Fifine Control Deck not found (USB 3142:0060)"))?;
+        let serial = info.serial_number().map(str::to_owned);
+        let dev = info.open_device(&api).context(
+            "could not open the deck; close the fifine Control Deck app if it is running",
+        )?;
+        Ok(Self { dev, serial })
+    }
+
+    pub fn serial(&self) -> Option<&str> {
+        self.serial.as_deref()
+    }
+
+    fn write(&self, payload: &[u8]) -> Result<()> {
+        if payload.len() > OUT_PAYLOAD {
+            bail!("payload of {} bytes exceeds the report size", payload.len());
+        }
+        let mut report = [0u8; OUT_PAYLOAD + 1]; // byte 0 = report id
+        report[1..=payload.len()].copy_from_slice(payload);
+        self.dev.write(&report).context("writing to the deck")?;
+        Ok(())
+    }
+
+    /// Wakes the screens, sets brightness and clears every key.
+    pub fn init(&self, brightness: u8) -> Result<()> {
+        self.write(&commands::wake())?;
+        self.write(&commands::brightness(brightness))?;
+        self.write(&commands::clear_all())?;
+        self.write(&commands::flush())
+    }
+
+    pub fn set_brightness(&self, percent: u8) -> Result<()> {
+        self.write(&commands::brightness(percent))
+    }
+
+    pub fn keep_alive(&self) -> Result<()> {
+        self.write(&commands::keep_alive())
+    }
+
+    /// Sends an already encoded JPEG (see [`encode_key_image`]). Call [`Deck::flush`] after a batch.
+    pub fn set_key_jpeg(&self, pos: KeyPos, jpeg: &[u8]) -> Result<()> {
+        self.write(&commands::image_header(pos.image_id(), jpeg.len()))?;
+        for chunk in jpeg.chunks(OUT_PAYLOAD) {
+            self.write(chunk)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_key_image(&self, pos: KeyPos, img: &RgbImage) -> Result<()> {
+        self.set_key_jpeg(pos, &encode_key_image(img)?)
+    }
+
+    pub fn clear_key(&self, pos: KeyPos) -> Result<()> {
+        self.write(&commands::clear_key(pos.image_id()))
+    }
+
+    pub fn flush(&self) -> Result<()> {
+        self.write(&commands::flush())
+    }
+
+    /// Waits up to `timeout` for a key event. Unknown reports are skipped.
+    pub fn read_event(&self, timeout: Duration) -> Result<Option<DeckEvent>> {
+        let mut buf = [0u8; IN_PAYLOAD + 1];
+        let n = self
+            .dev
+            .read_timeout(&mut buf, timeout.as_millis() as i32)
+            .context("reading from the deck")?;
+        if n == 0 {
+            return Ok(None);
+        }
+        // Windows hidapi keeps the report-id byte in front; skip it when present.
+        let data = if buf[0] == 0 { &buf[1..n] } else { &buf[..n] };
+        Ok(parse_input(data))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_ids_count_from_bottom_row() {
+        // Observed on hardware: image 11..15 shows on the top row, 1..5 on the bottom row.
+        assert_eq!(KeyPos::new(0, 0).image_id(), 11);
+        assert_eq!(KeyPos::new(0, 4).image_id(), 15);
+        assert_eq!(KeyPos::new(1, 0).image_id(), 6);
+        assert_eq!(KeyPos::new(2, 0).image_id(), 1);
+        assert_eq!(KeyPos::new(2, 4).image_id(), 5);
+    }
+
+    #[test]
+    fn input_ids_count_from_top_row() {
+        // Observed on hardware: pressing the top-left key reports 1, bottom-right reports 15.
+        assert_eq!(KeyPos::from_input_id(1), Some(KeyPos::new(0, 0)));
+        assert_eq!(KeyPos::from_input_id(6), Some(KeyPos::new(1, 0)));
+        assert_eq!(KeyPos::from_input_id(15), Some(KeyPos::new(2, 4)));
+        assert_eq!(KeyPos::from_input_id(0), None);
+        assert_eq!(KeyPos::from_input_id(16), None);
+        for pos in KeyPos::all() {
+            assert_eq!(KeyPos::from_input_id(pos.input_id()), Some(pos));
+        }
+    }
+
+    #[test]
+    fn parses_reports_captured_from_hardware() {
+        let press = hex("41 43 4b 00 00 4f 4b 00 00 0b 01 00 00 00 00 00");
+        let release = hex("41 43 4b 00 00 4f 4b 00 00 05 00 00 00 00 00 00");
+        assert_eq!(parse_input(&press), Some(DeckEvent::Pressed(KeyPos::new(2, 0))));
+        assert_eq!(parse_input(&release), Some(DeckEvent::Released(KeyPos::new(0, 4))));
+        assert_eq!(parse_input(b"garbage-report"), None);
+    }
+
+    #[test]
+    fn image_header_layout() {
+        let h = commands::image_header(7, 0x1234);
+        assert_eq!(h, b"CRT\0\0BAT\0\0\x12\x34\x07");
+    }
+
+    #[test]
+    fn key_image_is_jpeg() {
+        let img = RgbImage::from_pixel(120, 120, image::Rgb([200, 30, 30]));
+        let jpg = encode_key_image(&img).unwrap();
+        assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+}

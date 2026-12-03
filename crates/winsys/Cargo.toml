@@ -1,0 +1,10 @@
+[package]
+name = "winsys"
+description = "Small Windows helpers shared by the Portfifine core and editor"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+windows-sys.workspace = true

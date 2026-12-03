@@ -1,0 +1,20 @@
+[package]
+name = "portfifine-editor"
+description = "Portfifine editor window (GPUI). Opens on demand and talks to the background core."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+deckcore.workspace = true
+winsys.workspace = true
+async-channel.workspace = true
+gpui.workspace = true
+unicode-segmentation.workspace = true
+zip.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

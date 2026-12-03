@@ -1,0 +1,12 @@
+[package]
+name = "deck"
+description = "Driver for the Fifine Control Deck (Mirabox/HotSpotek Stream Dock hardware)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+hidapi.workspace = true
+image.workspace = true
+
