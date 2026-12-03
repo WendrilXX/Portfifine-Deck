@@ -63,7 +63,7 @@ impl Language {
     /// Each option in its own language, so anyone can find theirs.
     pub fn label(self) -> &'static str {
         match self {
-            Language::Auto => tr("Automático (Windows)"),
+            Language::Auto => tr("Automático"),
             Language::Pt => "Português",
             Language::En => "English",
             Language::Es => "Español",

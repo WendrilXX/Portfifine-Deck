@@ -81,11 +81,17 @@ embedded![
     "zap",
 ];
 
-/// Serves `icons/<name>.svg` to GPUI.
+/// The app icon (tools/make_icon.py), shown in full colour in the title bar.
+pub const LOGO: &str = "logo.png";
+
+/// Serves `icons/<name>.svg` and the logo to GPUI.
 pub struct Assets;
 
 impl gpui::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if path == LOGO {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png"))));
+        }
         let name = path.strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg"));
         Ok(name.and_then(bytes).map(Cow::Borrowed))
     }
@@ -97,6 +103,12 @@ impl gpui::AssetSource for Assets {
             Vec::new()
         })
     }
+}
+
+/// The app icon. Built as an embedded resource on purpose: GPUI reads a bare "logo.png" string
+/// as a URL (it parses as one) and would try to download it.
+pub fn logo() -> gpui::Img {
+    gpui::img(gpui::ImageSource::Resource(gpui::Resource::Embedded(LOGO.into())))
 }
 
 /// A line icon, 16 px by default; colour it with `text_color`.

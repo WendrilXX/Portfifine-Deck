@@ -16,7 +16,7 @@ use crate::text_input::{TextChanged, TextInput};
 use crate::theme::*;
 use deckcore::Edit;
 
-const CARD_W: f32 = 296.;
+const CARD_W: f32 = 280.;
 
 pub enum List {
     Loading,

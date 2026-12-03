@@ -1,4 +1,6 @@
-# Portfifine Deck
+<p align="center"><img src="assets/logo.png" width="112" alt="Portfifine logo"></p>
+
+<h1 align="center">Portfifine Deck</h1>
 
 A lightweight, open-source alternative to **fifine Control Deck** for the **fifine AmpliGame D6**
 (Fifine's 15-key deck). It does what the official app does and adds features of its own:
@@ -12,6 +14,8 @@ Windows 10/11.
 
 > Portfifine is an independent project. It is not made by, affiliated with or endorsed by Fifine
 > or Mirabox.
+
+![The Portfifine editor: a 15-key deck with OBS, Spotify, volume and timer keys](docs/screenshots/editor.png)
 
 ## Why switch
 
@@ -58,6 +62,12 @@ deck keeps working on a single 28 MB background process.
   change it in *System*.
 * **Device info**: the deck's serial number and firmware version. Portfifine also warns when
   fifine Control Deck is running and offers to close it.
+
+## Screenshots
+
+| Store | Settings |
+|---|---|
+| ![Plugin store with the Mirabox catalog](docs/screenshots/store.png) | ![System settings: brightness, language, sleep, rotation and device info](docs/screenshots/system.png) |
 
 ## Install
 

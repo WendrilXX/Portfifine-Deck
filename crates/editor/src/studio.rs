@@ -1112,7 +1112,7 @@ impl DeckStudio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(crate::ui_icons::icon("deck").size_5().text_color(rgb(ACCENT)))
+                            .child(crate::ui_icons::logo().size_5().flex_none())
                             .child(div().text_base().font_weight(gpui::FontWeight::BOLD).child("Portfifine")),
                     )
                     .child(profiles),
@@ -1852,7 +1852,7 @@ impl DeckStudio {
             .bg(rgb(PANEL))
             .border_1()
             .border_color(rgb(BORDER))
-            .child(segment("lib-native", format!("Nativas{}", count(native_count)), !show_plugins, false))
+            .child(segment("lib-native", format!("{}{}", tr("Nativas"), count(native_count)), !show_plugins, false))
             .child(segment("lib-plugins", format!("Plugins{}", count(plugin_count)), show_plugins, true));
 
         let picking_hold = self.picking_hold();

@@ -57,32 +57,11 @@ pub fn create(
         .map_err(|e| e.to_string())
 }
 
-/// 32×32 mini deck: dark rounded body with a 3×5 grid of coloured keys.
+/// The app icon embedded in the executable (resource 1, see build.rs), at the tray's size.
 fn icon() -> Icon {
-    const S: usize = 32;
-    let mut rgba = vec![0u8; S * S * 4];
-    let mut put = |x: usize, y: usize, c: [u8; 4]| {
-        let i = (y * S + x) * 4;
-        rgba[i..i + 4].copy_from_slice(&c);
-    };
-    for y in 4..28 {
-        for x in 0..S {
-            let corner = (x < 2 || x > 29) && (y < 6 || y > 25);
-            if !corner {
-                put(x, y, [0x17, 0x19, 0x1e, 0xff]);
-            }
-        }
-    }
-    let colors = [[0x5b, 0x8c, 0xff, 0xff], [0x3e, 0xcf, 0x8e, 0xff], [0xf2, 0xa3, 0x3a, 0xff]];
-    for row in 0..3 {
-        for col in 0..5 {
-            let (x0, y0) = (2 + col * 6, 7 + row * 7);
-            for y in y0..y0 + 5 {
-                for x in x0..x0 + 4 {
-                    put(x, y, colors[(row + col) % 3]);
-                }
-            }
-        }
-    }
-    Icon::from_rgba(rgba, S as u32, S as u32).expect("valid icon size")
+    Icon::from_resource(1, None).unwrap_or_else(|_| {
+        // Only without the resource (a build without the Windows SDK): a plain blue square.
+        let rgba = [0x5b, 0x8c, 0xff, 0xff].repeat(16 * 16);
+        Icon::from_rgba(rgba, 16, 16).expect("valid icon size")
+    })
 }

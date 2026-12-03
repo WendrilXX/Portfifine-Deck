@@ -313,12 +313,19 @@ pub fn human_size(bytes: u64) -> String {
 
 /// "4,6 mi" / "473 mil" / "812".
 pub fn human_count(n: u64) -> String {
-    if n >= 1_000_000 {
-        format!("{:.1} mi", n as f64 / 1_000_000.0).replace('.', ",")
-    } else if n >= 1_000 {
-        format!("{} mil", n / 1_000)
-    } else {
-        n.to_string()
+    human_count_in(n, deckcore::i18n::current())
+}
+
+fn human_count_in(n: u64, lang: deckcore::i18n::Lang) -> String {
+    use deckcore::i18n::Lang;
+    let millions = format!("{:.1}", n as f64 / 1_000_000.0);
+    match lang {
+        Lang::En if n >= 1_000_000 => format!("{millions}M"),
+        Lang::En if n >= 1_000 => format!("{}K", n / 1_000),
+        Lang::Pt if n >= 1_000_000 => format!("{} mi", millions.replace('.', ",")),
+        Lang::Es if n >= 1_000_000 => format!("{} M", millions.replace('.', ",")),
+        Lang::Pt | Lang::Es if n >= 1_000 => format!("{} mil", n / 1_000),
+        _ => n.to_string(),
     }
 }
 
@@ -391,7 +398,12 @@ mod tests {
     fn sizes_read_naturally() {
         assert_eq!(human_size(35_688_835), "34,0 MB");
         assert_eq!(human_size(221_558), "216 KB");
-        assert_eq!(human_count(4_633_300), "4,6 mi");
-        assert_eq!(human_count(473_040), "473 mil");
+        use deckcore::i18n::Lang;
+        assert_eq!(human_count_in(4_633_300, Lang::Pt), "4,6 mi");
+        assert_eq!(human_count_in(473_040, Lang::Pt), "473 mil");
+        assert_eq!(human_count_in(4_633_300, Lang::En), "4.6M");
+        assert_eq!(human_count_in(473_040, Lang::En), "473K");
+        assert_eq!(human_count_in(4_633_300, Lang::Es), "4,6 M");
+        assert_eq!(human_count_in(950, Lang::En), "950");
     }
 }

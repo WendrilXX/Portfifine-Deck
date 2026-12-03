@@ -19,7 +19,8 @@ use std::path::{Component, Path, PathBuf};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
-use tao::window::WindowBuilder;
+use tao::platform::windows::IconExtWindows;
+use tao::window::{Icon, WindowBuilder};
 use wry::WebViewBuilder;
 
 /// Plugin pages are served from their `.sdPlugin` folder as `http://pf.localhost/…` instead of
@@ -185,6 +186,7 @@ fn main() -> wry::Result<()> {
         .with_min_inner_size(LogicalSize::new(320.0, 320.0))
         // A plugin page has nothing to show: it only talks to the core.
         .with_visible(!hidden)
+        .with_window_icon(Icon::from_resource(1, None).ok())
         .build(&event_loop)
         .expect("opening window");
     let script = if plugin {
