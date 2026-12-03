@@ -599,6 +599,7 @@ impl DeckStudio {
                     .text_xs()
                     .text_color(rgb(KEY_TEXT))
                     .line_clamp(2)
+                    .text_ellipsis()
                     .overflow_hidden()
                     .tooltip(tip(about))
                     .child(item.description.clone()),

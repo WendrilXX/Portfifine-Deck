@@ -609,7 +609,7 @@ enum Role {
 /// JSON from a text or binary frame; some plugins send binary frames or a trailing NUL.
 fn parse(bytes: &[u8]) -> Option<Value> {
     let text = String::from_utf8_lossy(bytes);
-    serde_json::from_str(text.trim_matches(|c: char| c == ' ' || c.is_whitespace())).ok()
+    serde_json::from_str(text.trim_matches(|c: char| c == '\0' || c.is_whitespace())).ok()
 }
 
 fn clip(s: &str) -> String {

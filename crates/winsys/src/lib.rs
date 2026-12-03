@@ -75,6 +75,22 @@ pub enum Instance {
     Secondary,
 }
 
+/// Colours the 1 px frame Windows 11 draws around a window (by default the accent colour).
+/// `rgb` is 0xRRGGBB. Does nothing on Windows 10, which has no such frame.
+pub fn set_border_color(hwnd: isize, rgb: u32) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR};
+    // COLORREF is 0x00BBGGRR.
+    let colorref: u32 = ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff);
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd as _,
+            DWMWA_BORDER_COLOR as u32,
+            &colorref as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
 /// `%APPDATA%\Portfifine` (settings, library, IPC endpoint).
 pub fn app_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Portfifine"))

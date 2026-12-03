@@ -17,7 +17,7 @@ pub use model::{Appearance, Behavior, KeySlot, Library, Page, Profile, TitlePos}
 pub use obs::{ObsCommand, ObsInput, ObsItem, ObsSettings, ObsStatus};
 pub use plugin::{PluginActionInfo, PluginInfo, PluginKey, PluginKind, PluginUpdate};
 
-/// Keys on the fifine AmpliGame D6 (3 rows Ã— 5 columns).
+/// Keys on the fifine AmpliGame D6 (3 rows × 5 columns).
 pub const KEY_COUNT: usize = 15;
 pub const COLS: usize = 5;
 pub const ROWS: usize = 3;

@@ -1,4 +1,4 @@
-//! `portfifine.exe` Ã¢â‚¬â€ the always-on core. Owns the deck, the engine, the actions and the tray
+//! `portfifine.exe` — the always-on core. Owns the deck, the engine, the actions and the tray
 //! icon, with no UI toolkit loaded. The editor (`portfifine-editor.exe`) is a separate process
 //! started on demand; see `docs/ARCHITECTURE.md`.
 
@@ -77,6 +77,7 @@ fn main() {
     if let Err(e) = &tray {
         winsys::log::warn(format!("tray icon unavailable: {e}"));
     }
+    deckcore::i18n::on_change(tray::language_changed);
 
     if !winsys::started_in_background() {
         hub.open_editor();
@@ -86,6 +87,12 @@ fn main() {
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.hwnd.is_null() && msg.message == tray::WM_RETRANSLATE {
+                if let Ok(icon) = &tray {
+                    tray::retranslate(icon);
+                }
+                continue;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

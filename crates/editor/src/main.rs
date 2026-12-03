@@ -16,6 +16,7 @@ mod studio;
 mod text_input;
 mod theme;
 mod ui_icons;
+mod update;
 
 use std::time::Duration;
 
@@ -63,6 +64,12 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
+                    // Our title bar replaced Windows' one; its 1 px frame follows suit.
+                    if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) {
+                        if let raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw() {
+                            winsys::set_border_color(h.hwnd.get(), theme::BORDER);
+                        }
+                    }
                     let view = cx.new(|cx| DeckStudio::new(snapshot, requests, cx));
                     let focus = view.read(cx).focus_handle(cx);
                     window.focus(&focus);

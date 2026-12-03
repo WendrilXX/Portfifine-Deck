@@ -137,6 +137,19 @@ struct Notice {
     text: SharedString,
     undo: bool,
     error: bool,
+    /// Shows "Ver" that opens System → Sobre (a new version is out).
+    update: bool,
+}
+
+/// Updates from GitHub (System → Sobre).
+enum Updater {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(crate::update::Release),
+    /// Download progress, 0–100.
+    Downloading(u8),
+    Failed(SharedString),
 }
 
 const NOTICE_SECS: u64 = 8;
@@ -209,6 +222,7 @@ pub struct DeckStudio {
     /// The store screen (created the first time it is opened).
     store: Option<store_view::StoreState>,
     store_open: bool,
+    updater: Updater,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -309,12 +323,183 @@ impl DeckStudio {
             notice_gen: 0,
             store: None,
             store_open: false,
+            updater: Updater::Idle,
             _subscriptions: subscriptions,
         };
         view.sync_profile_inputs(cx);
+        // Quietly, once per opening: only a newer version is mentioned.
+        view.check_update(false, cx);
         let first = if view.snap.in_folder { 1 } else { 0 };
         view.select(first, cx);
         view
+    }
+
+    // ---------- updates ----------
+
+    /// Asks GitHub for the latest release. `manual`: the user pressed the button, so "up to date"
+    /// and errors are shown; the automatic check at start only speaks up for a new version.
+    fn check_update(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if matches!(self.updater, Updater::Checking | Updater::Downloading(_)) {
+            return;
+        }
+        self.updater = Updater::Checking;
+        cx.notify();
+        let task = cx.background_executor().spawn(async { crate::update::latest() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.updater = match result {
+                    Ok(Some(release)) => {
+                        winsys::log::info(format!("update available: {}", release.version));
+                        this.push_log(trf("Nova versão disponível: Portfifine {}", &[&release.version]));
+                        this.notice_gen += 1;
+                        this.notice = Some(Notice {
+                            text: trf("Portfifine {} disponível", &[&release.version]).into(),
+                            undo: false,
+                            error: false,
+                            update: true,
+                        });
+                        Updater::Available(release)
+                    }
+                    Ok(None) => Updater::UpToDate,
+                    Err(e) => {
+                        winsys::log::warn(format!("update check failed: {e}"));
+                        if manual { Updater::Failed(e.into()) } else { Updater::Idle }
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Confirms, downloads and verifies the installer, then hands over to it and closes.
+    fn install_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Updater::Available(release) = &self.updater else { return };
+        let release = release.clone();
+        let answer = window.prompt(
+            gpui::PromptLevel::Info,
+            &trf("Atualizar para o Portfifine {}?", &[&release.version]),
+            Some(&tr("O Portfifine fecha durante a atualização e abre sozinho em seguida. Seus perfis, ícones, plugins e configurações são mantidos.")),
+            &[tr("Atualizar"), tr("Cancelar")],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let progress = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+            let _ = this.update(cx, |this, cx| {
+                this.updater = Updater::Downloading(0);
+                cx.notify();
+            });
+            let shared = progress.clone();
+            let download = cx.background_executor().spawn(async move {
+                crate::update::download(&release, |done, total| {
+                    let pct = if total > 0 { (done * 100 / total).min(100) as u8 } else { 0 };
+                    shared.store(pct, std::sync::atomic::Ordering::Relaxed);
+                })
+                .map(|path| (path, release))
+            });
+            // Repaint the progress while the download runs.
+            let ticker = progress.clone();
+            let tick = cx.spawn({
+                let this = this.clone();
+                async move |cx| loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+                    let alive = this
+                        .update(cx, |this, cx| {
+                            let downloading = matches!(this.updater, Updater::Downloading(_));
+                            if downloading {
+                                this.updater = Updater::Downloading(ticker.load(std::sync::atomic::Ordering::Relaxed));
+                                cx.notify();
+                            }
+                            downloading
+                        })
+                        .unwrap_or(false);
+                    if !alive {
+                        break;
+                    }
+                }
+            });
+            let result = download.await;
+            let _ = this.update(cx, |this, cx| {
+                match result.and_then(|(path, release)| crate::update::install(&path).map(|_| release)) {
+                    Ok(release) => {
+                        winsys::log::info(format!("installing update {}", release.version));
+                        cx.quit();
+                    }
+                    Err(e) => {
+                        winsys::log::warn(format!("update failed: {e}"));
+                        this.updater = Updater::Failed(e.clone().into());
+                        this.show_error(trf("Atualização: {}", &[&e]), cx);
+                    }
+                }
+            });
+            drop(tick);
+        })
+        .detach();
+    }
+
+    fn update_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let check = |label: SharedString| {
+            button("update-check", label)
+                .flex_none()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_update(true, cx)))
+        };
+        let (status, action): (SharedString, Option<gpui::AnyElement>) = match &self.updater {
+            Updater::Idle => (tr("Veja se há uma versão nova no GitHub.").into(), Some(check(tr("Procurar atualizações").into()).into_any_element())),
+            Updater::Checking => (tr("Procurando…").into(), None),
+            Updater::UpToDate => (tr("Você está na versão mais recente.").into(), Some(check(tr("Procurar de novo").into()).into_any_element())),
+            Updater::Failed(e) => (e.clone(), Some(check(tr("Tentar de novo").into()).into_any_element())),
+            Updater::Downloading(pct) => (trf("Baixando a atualização… {}%", &[pct]).into(), None),
+            Updater::Available(release) => (
+                trf("Portfifine {} disponível. Seus perfis e configurações são mantidos.", &[&release.version]).into(),
+                Some(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .flex_none()
+                        .child({
+                            let page = release.page.clone();
+                            button("update-notes", tr("Novidades")).on_click(move |_, _, cx| cx.open_url(&page))
+                        })
+                        .child(
+                            button("update-install", tr("Atualizar"))
+                                .bg(rgb(ACCENT))
+                                .border_color(rgb(ACCENT))
+                                .text_color(rgb(0xffffff))
+                                .hover(|s| s.bg(rgb(ACCENT)).opacity(0.9))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.install_update(window, cx))),
+                        )
+                        .into_any_element(),
+                ),
+            ),
+        };
+        let downloading = match self.updater {
+            Updater::Downloading(pct) => Some(pct),
+            _ => None,
+        };
+        section(
+            tr("Atualizações"),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                // Text above, buttons below: side by side the narrow panel squeezed the text.
+                .child(div().text_sm().text_color(rgb(MUTED)).child(status))
+                .when_some(action, |d, action| d.child(div().flex().justify_end().child(action)))
+                .when_some(downloading, |d, pct| {
+                    d.child(
+                        div()
+                            .h(px(4.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(rgb(SURFACE_HI))
+                            .child(div().h_full().rounded_full().bg(rgb(ACCENT)).w(gpui::relative(pct as f32 / 100.0))),
+                    )
+                }),
+        )
     }
 
     // ---------- core link ----------
@@ -721,7 +906,7 @@ impl DeckStudio {
         let text: SharedString = text.into();
         self.push_log(trf("⚠ {}", &[&text]));
         self.notice_gen += 1;
-        self.notice = Some(Notice { text, undo: false, error: true });
+        self.notice = Some(Notice { text, undo: false, error: true, update: false });
         cx.notify();
     }
 
@@ -740,7 +925,7 @@ impl DeckStudio {
     fn show_notice(&mut self, text: impl Into<SharedString>, undo: bool, cx: &mut Context<Self>) {
         self.notice_gen += 1;
         let generation = self.notice_gen;
-        self.notice = Some(Notice { text: text.into(), undo, error: false });
+        self.notice = Some(Notice { text: text.into(), undo, error: false, update: false });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(NOTICE_SECS)).await;
             let _ = this.update(cx, |this, cx| {
@@ -1707,6 +1892,26 @@ impl DeckStudio {
                     .text_sm()
                     .when(n.error, |d| d.child(crate::ui_icons::icon("x").size_3p5().flex_none().text_color(rgb(ERROR))))
                     .child(div().min_w_0().child(n.text.clone()))
+                    .when(n.update, |d| {
+                        d.child(
+                            div()
+                                .id("notice-update")
+                                .px_2()
+                                .py_1()
+                                .rounded_full()
+                                .text_color(rgb(ACCENT))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(rgb(ACCENT_BG)))
+                                .child(tr("Ver"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.notice = None;
+                                    this.store_open = false;
+                                    this.side_tab = SideTab::System;
+                                    cx.notify()
+                                })),
+                        )
+                    })
                     .when(n.undo, |d| {
                         d.child(
                             div()
@@ -3281,6 +3486,7 @@ impl DeckStudio {
                         }),
                     )),
             ))
+            .child(self.update_section(cx))
             .child(section(
                 tr("Eventos"),
                 div()

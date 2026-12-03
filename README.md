@@ -60,6 +60,9 @@ deck keeps working on a single 28 MB background process.
 * **Auto-switching**: the deck changes profile when an app comes into focus.
 * **Languages**: English, Portuguese and Spanish. The app follows Windows' language, and you can
   change it in *System*.
+* **Updates**: the editor checks this repository's releases when it opens. One click downloads the
+  new installer, checks its SHA-256 against the one GitHub publishes and updates in place. Your
+  profiles and settings are kept.
 * **Device info**: the deck's serial number and firmware version. Portfifine also warns when
   fifine Control Deck is running and offers to close it.
 

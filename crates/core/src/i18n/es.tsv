@@ -637,3 +637,23 @@ Maximizar	Maximizar
 Fechar (o deck continua funcionando)	Cerrar (el deck sigue funcionando)
 Nativas	Nativas
 Automático	Automático
+não foi possível consultar o GitHub ({})	no se pudo consultar GitHub ({})
+a versão publicada não tem instalador	la versión publicada no tiene instalador
+LOCALAPPDATA não definido	LOCALAPPDATA no definido
+o arquivo baixado não confere com o publicado; nada foi instalado	el archivo descargado no coincide con el publicado; no se instaló nada
+não foi possível abrir o instalador ({})	no se pudo abrir el instalador ({})
+Ver	Ver
+Nova versão disponível: Portfifine {}	Nueva versión disponible: Portfifine {}
+Portfifine {} disponível	Portfifine {} disponible
+Atualizar para o Portfifine {}?	¿Actualizar a Portfifine {}?
+O Portfifine fecha durante a atualização e abre sozinho em seguida. Seus perfis, ícones, plugins e configurações são mantidos.	Portfifine se cierra durante la actualización y se vuelve a abrir solo. Tus perfiles, iconos, plugins y ajustes se conservan.
+Atualização: {}	Actualización: {}
+Veja se há uma versão nova no GitHub.	Busca una versión nueva en GitHub.
+Procurar atualizações	Buscar actualizaciones
+Procurando…	Buscando…
+Você está na versão mais recente.	Tienes la versión más reciente.
+Procurar de novo	Buscar de nuevo
+Baixando a atualização… {}%	Descargando la actualización… {}%
+Portfifine {} disponível. Seus perfis e configurações são mantidos.	Portfifine {} está disponible. Tus perfiles y ajustes se conservan.
+Novidades	Novedades
+Atualizações	Actualizaciones

@@ -3,6 +3,8 @@
 * assets/portfifine.ico: the executables, installer, Start menu, taskbar and tray.
 * assets/logo.png (512 px): README and anywhere else that needs a picture.
 * crates/editor/assets/logo.png (128 px): the editor's title bar.
+* installer/logo-*.bmp: the installer's page header, one per DPI scale (Inno picks the closest).
+* installer/side-*.bmp: the tall picture on the installer's first and last pages.
 
 The mark is a blue tile holding the D6's 5x3 grid of keys, one of them lit. At 32 px and below the
 grid becomes 3x2 (2x2 at 16 px) on whole pixels: five keys across a 16 px icon would blur into a
@@ -111,6 +113,26 @@ def draw(size: int) -> Image.Image:
     return img.resize((size, size), Image.BOX if small else Image.LANCZOS)
 
 
+def side(width: int, height: int) -> Image.Image:
+    """Installer side picture: the tile's blue gradient, the icon and the name."""
+    from PIL import ImageFont
+
+    img = gradient(max(width, height)).resize((width, height), Image.BILINEAR).convert("RGBA")
+    # A softer, darker wash so the white text reads well.
+    img.alpha_composite(Image.new("RGBA", (width, height), (20, 30, 90, 40)))
+    icon = draw(round(width * 0.62))
+    img.alpha_composite(icon, ((width - icon.width) // 2, round(height * 0.30)))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("segoeuib.ttf", round(width * 0.15))
+    except OSError:
+        font = ImageFont.load_default()
+    text = "Portfifine"
+    w = d.textlength(text, font=font)
+    d.text(((width - w) / 2, round(height * 0.30) + icon.height + width * 0.08), text, font=font, fill=(255, 255, 255, 255))
+    return img.convert("RGB")
+
+
 def main() -> None:
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
     frames = [draw(n) for n in sizes]
@@ -118,6 +140,14 @@ def main() -> None:
     frames[-1].save(ico, format="ICO", sizes=[(n, n) for n in sizes], append_images=frames[:-1])
     draw(512).save(ROOT / "assets" / "logo.png")
     draw(128).save(ROOT / "crates" / "editor" / "assets" / "logo.png")
+    # Inno's header is white; 24-bit BMP has no alpha, so the logo sits on white.
+    for n in (55, 69, 83, 110, 138):
+        frame = draw(n)
+        bmp = Image.new("RGB", frame.size, (255, 255, 255))
+        bmp.paste(frame, mask=frame)
+        bmp.save(ROOT / "installer" / f"logo-{n}.bmp")
+    for w, h in ((164, 314), (246, 459), (328, 604)):
+        side(w, h).save(ROOT / "installer" / f"side-{w}.bmp")
     print(ico)
 
 

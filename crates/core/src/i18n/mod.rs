@@ -89,15 +89,25 @@ pub fn apply(choice: Language) -> Lang {
     lang
 }
 
+static LISTENER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Called (on the thread that changed it) whenever the language changes, e.g. so the core
+/// can rewrite its tray menu. Only one listener; later calls are ignored.
+pub fn on_change(listener: fn()) {
+    let _ = LISTENER.set(listener);
+}
+
 pub fn set(lang: Lang) {
-    CURRENT.store(
-        match lang {
-            Lang::Pt => 0,
-            Lang::En => 1,
-            Lang::Es => 2,
-        },
-        Ordering::Relaxed,
-    );
+    let code = match lang {
+        Lang::Pt => 0,
+        Lang::En => 1,
+        Lang::Es => 2,
+    };
+    if CURRENT.swap(code, Ordering::Relaxed) != code {
+        if let Some(listener) = LISTENER.get() {
+            listener();
+        }
+    }
 }
 
 pub fn current() -> Lang {

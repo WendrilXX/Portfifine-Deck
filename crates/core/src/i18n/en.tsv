@@ -637,3 +637,23 @@ Maximizar	Maximize
 Fechar (o deck continua funcionando)	Close (the deck keeps working)
 Nativas	Built-in
 Automático	Automatic
+não foi possível consultar o GitHub ({})	could not reach GitHub ({})
+a versão publicada não tem instalador	the published version has no installer
+LOCALAPPDATA não definido	LOCALAPPDATA not set
+o arquivo baixado não confere com o publicado; nada foi instalado	the downloaded file does not match the published one; nothing was installed
+não foi possível abrir o instalador ({})	could not start the installer ({})
+Ver	View
+Nova versão disponível: Portfifine {}	New version available: Portfifine {}
+Portfifine {} disponível	Portfifine {} available
+Atualizar para o Portfifine {}?	Update to Portfifine {}?
+O Portfifine fecha durante a atualização e abre sozinho em seguida. Seus perfis, ícones, plugins e configurações são mantidos.	Portfifine closes during the update and opens again by itself. Your profiles, icons, plugins and settings are kept.
+Atualização: {}	Update: {}
+Veja se há uma versão nova no GitHub.	Check GitHub for a new version.
+Procurar atualizações	Check for updates
+Procurando…	Checking…
+Você está na versão mais recente.	You have the latest version.
+Procurar de novo	Check again
+Baixando a atualização… {}%	Downloading the update… {}%
+Portfifine {} disponível. Seus perfis e configurações são mantidos.	Portfifine {} is available. Your profiles and settings are kept.
+Novidades	What's new
+Atualizações	Updates
