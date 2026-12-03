@@ -2,6 +2,7 @@
 //!
 //! It is a pure state machine — every input is handled synchronously and answered with a list
 //! of [`Output`]s — so all behaviour is unit-tested without hardware or Windows.
+use crate::i18n::{tr, trf};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -67,6 +68,9 @@ pub struct KeyFace {
     pub title_size: Option<u8>,
     #[serde(default)]
     pub title_color: Option<u32>,
+    /// No dark edge or band behind the title.
+    #[serde(default)]
+    pub title_plain: bool,
     /// Page background tile drawn instead of the plain colour.
     #[serde(default)]
     pub background: Option<Background>,
@@ -78,7 +82,7 @@ impl KeyFace {
     }
 
     pub fn plain(title: String, color: u32, icon: FaceIcon) -> Self {
-        Self { title, color, icon, dim: false, title_pos: None, title_size: None, title_color: None, background: None }
+        Self { title, color, icon, dim: false, title_pos: None, title_size: None, title_color: None, title_plain: false, background: None }
     }
 }
 
@@ -125,6 +129,7 @@ pub enum Edit {
     SetBrightness(u8),
     /// Minutes without use before the screens turn off (0 = never).
     SetSleep(u32),
+    SetLanguage(crate::i18n::Language),
     SetObs(ObsSettings),
     /// Turn the deck: 0, 90, 180 or 270 degrees clockwise.
     SetRotation(u16),
@@ -155,6 +160,16 @@ pub enum Edit {
     /// Puts back a profile removed with `RemoveProfile` (undo).
     RestoreProfile { index: usize, profile: crate::model::Profile },
     RenameProfile { id: String, name: String },
+    /// Moves the page on screen one place left (-1) or right (+1).
+    MovePage { delta: i32 },
+    /// Copies the page on screen right after it and shows the copy.
+    DuplicatePage,
+    /// Moves a profile one place left (-1) or right (+1) in the list.
+    MoveProfile { id: String, delta: i32 },
+    /// Copies a profile (pages, keys, background) and shows the copy.
+    DuplicateProfile { id: String },
+    /// Replaces everything with a saved library (restoring a backup).
+    LoadLibrary { library: Box<crate::model::Library> },
     SetProfileApps { id: String, apps: Vec<String> },
     SelectProfile { id: String },
     SetDefaultProfile { id: String },
@@ -212,6 +227,25 @@ pub struct Snapshot {
     pub background: Option<String>,
 }
 
+/// A timer key: how long it runs, what is left, and since when it runs (None = stopped).
+#[derive(Debug, Clone, Copy)]
+struct TimerState {
+    total: Duration,
+    left: Duration,
+    started: Option<Instant>,
+    /// The end sound already played for this run.
+    rang: bool,
+}
+
+impl TimerState {
+    fn remaining(&self, now: Instant) -> Duration {
+        match self.started {
+            Some(at) => self.left.saturating_sub(now.saturating_duration_since(at)),
+            None => self.left,
+        }
+    }
+}
+
 pub struct Engine {
     lib: Library,
     loc: Location,
@@ -226,6 +260,10 @@ pub struct Engine {
     cycles: HashMap<String, usize>,
     /// When each carousel last advanced.
     carousel_at: HashMap<String, Instant>,
+    /// Timer keys by key id.
+    timers: HashMap<String, TimerState>,
+    /// Time of the input being handled (timer faces need it).
+    now: Option<Instant>,
     audio: Option<AudioState>,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -256,6 +294,8 @@ impl Engine {
             asleep: false,
             cycles: HashMap::new(),
             carousel_at: HashMap::new(),
+            timers: HashMap::new(),
+            now: None,
             audio: None,
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -329,6 +369,7 @@ impl Engine {
 
     pub fn handle(&mut self, input: Input, now: Instant) -> Vec<Output> {
         let mut out = Vec::new();
+        self.now = Some(now);
         let last = *self.last_activity.get_or_insert(now);
         match &input {
             // The press that wakes the deck only wakes it; its release is ignored too.
@@ -453,6 +494,7 @@ impl Engine {
             self.trigger(k, &behavior, out);
         }
         self.advance_carousels(now, out);
+        self.refresh_timers(out);
         let mut expired = false;
         for look in self.plugin_looks.values_mut() {
             if look.feedback.is_some_and(|(_, until)| now >= until) {
@@ -491,8 +533,66 @@ impl Engine {
         }
     }
 
+    /// Start, pause, or (after it ended) reset the timer on key `k`.
+    fn press_timer(&mut self, k: usize, seconds: u32, out: &mut Vec<Output>) {
+        let now = self.now.unwrap_or_else(Instant::now);
+        let total = Duration::from_secs(seconds.max(1) as u64);
+        let fresh = TimerState { total, left: total, started: None, rang: false };
+        let state = self.timers.entry(self.toggle_id(k)).or_insert(fresh);
+        if state.total != total {
+            *state = fresh;
+        }
+        let left = state.remaining(now);
+        if left.is_zero() {
+            *state = fresh;
+        } else if state.started.is_some() {
+            state.left = left;
+            state.started = None;
+        } else {
+            state.started = Some(now);
+        }
+        self.refresh(out);
+    }
+
+    /// Redraws timer keys whose shown time changed, and plays the end sound once.
+    fn refresh_timers(&mut self, out: &mut Vec<Output>) {
+        if !self.timers.values().any(|t| t.started.is_some()) {
+            return;
+        }
+        let now = self.now.unwrap_or_else(Instant::now);
+        for k in 0..KEY_COUNT {
+            let Some(Some(KeySlot { tap: Some(Behavior::Action { action: Action::Timer { sound: Some(path), .. } }), .. })) =
+                self.view().keys.get(k).cloned()
+            else {
+                continue;
+            };
+            let id = self.toggle_id(k);
+            if let Some(t) = self.timers.get_mut(&id) {
+                if t.started.is_some() && !t.rang && t.remaining(now).is_zero() {
+                    t.rang = true;
+                    out.push(Output::Run(vec![Step::Run { action: Action::Sound { path, volume: 100 } }]));
+                }
+            }
+        }
+        for k in 0..KEY_COUNT {
+            let is_timer = matches!(
+                self.view().keys.get(k),
+                Some(Some(KeySlot { tap: Some(Behavior::Action { action: Action::Timer { .. } }), .. }))
+            );
+            if !is_timer {
+                continue;
+            }
+            let face = self.face(k);
+            if self.shown[k].as_ref() != Some(&face) {
+                self.shown[k] = Some(face.clone());
+                out.push(Output::Face(k, face));
+            }
+        }
+    }
+
     fn trigger(&mut self, k: usize, behavior: &Behavior, out: &mut Vec<Output>) {
         match behavior {
+            Behavior::Action { action: Action::Timer { seconds, .. } } => self.press_timer(k, *seconds, out),
             Behavior::Action { action } => self.run(vec![Step::Run { action: action.clone() }], out),
             Behavior::Multi { steps, mode } => {
                 let items = runnable(steps);
@@ -537,8 +637,11 @@ impl Engine {
         let mut rest = Vec::with_capacity(steps.len());
         for step in steps {
             match step {
-                Step::Run { action: Action::Brightness { change } } => {
-                    let b = (self.lib.brightness as i16 + change as i16).clamp(0, 100) as u8;
+                Step::Run { action: Action::Brightness { change, level } } => {
+                    let b = match level {
+                        Some(v) => v.min(100),
+                        None => (self.lib.brightness as i16 + change as i16).clamp(0, 100) as u8,
+                    };
                     if b != self.lib.brightness {
                         self.lib.brightness = b;
                         out.push(Output::Brightness(b));
@@ -546,6 +649,15 @@ impl Engine {
                         out.push(Output::Changed);
                     }
                 }
+                Step::Run { action: Action::DeckSleep } => {
+                    if !self.asleep {
+                        self.asleep = true;
+                        out.push(Output::Brightness(0));
+                        out.push(Output::Changed);
+                    }
+                }
+                // A timer needs its own key; inside a list of steps there is nothing to show it on.
+                Step::Run { action: Action::Timer { .. } } => {}
                 Step::Wait { ms } => rest.push(Step::Wait { ms: ms.min(MAX_WAIT_MS) }),
                 other => rest.push(other),
             }
@@ -692,7 +804,7 @@ impl Engine {
 
     fn face(&self, k: usize) -> KeyFace {
         if self.in_folder() && k == 0 {
-            return self.with_background(0, KeyFace::plain("Voltar".into(), 0x1f2228, FaceIcon::Back));
+            return self.with_background(0, KeyFace::plain(tr("Voltar").into(), 0x1f2228, FaceIcon::Back));
         }
         let Some(slot) = self.view().keys.get(k).and_then(|s| s.as_ref()) else {
             return self.with_background(k, KeyFace::blank());
@@ -707,7 +819,11 @@ impl Engine {
         face.title_pos = look.title_pos;
         face.title_size = look.title_size;
         face.title_color = look.title_color;
-        if let Some(path) = &look.icon {
+        face.title_plain = look.title_plain;
+        // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
+        // top of, or replace, the picture (usually the action's default icon).
+        let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -736,6 +852,11 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
+        if is_plugin {
+            if let Some(path) = &look.icon {
+                face.icon = FaceIcon::File(path.clone());
+            }
+        }
         let auto_title = face.title.is_empty();
         match &slot.tap {
             Some(Behavior::Navigate { nav: Nav::Indicator }) if auto_title => {
@@ -743,7 +864,7 @@ impl Engine {
                 face.title = format!("{}/{}", self.loc.page + 1, pages);
             }
             Some(Behavior::Navigate { nav: Nav::Page { index } }) if auto_title => {
-                face.title = format!("Pág. {}", index + 1);
+                face.title = trf("Pág. {}", &[&(index + 1)]);
             }
             Some(Behavior::Multi { steps, mode: MultiMode::Cycle | MultiMode::Carousel { .. } }) if auto_title => {
                 let items = runnable(steps);
@@ -755,11 +876,34 @@ impl Engine {
                 }
             }
             Some(Behavior::Action { action: Action::Obs { command } }) => self.obs_face(command, auto_title, &mut face),
+            Some(Behavior::Action { action: Action::Timer { seconds, .. } }) => {
+                let total = Duration::from_secs((*seconds).max(1) as u64);
+                let now = self.now.unwrap_or_else(Instant::now);
+                let (left, running) = match self.timers.get(&self.toggle_id(k)) {
+                    Some(t) if t.total == total => (t.remaining(now), t.started.is_some()),
+                    _ => (total, false),
+                };
+                // Round up so a running "4:59.4" still reads 05:00 for its first second.
+                let shown = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                if auto_title {
+                    face.title = crate::action::clock(shown);
+                    face.title_pos = face.title_pos.or(Some(TitlePos::Middle));
+                    face.title_size = face.title_size.or(Some(30));
+                }
+                if left.is_zero() {
+                    face.color = 0xb83a3a;
+                } else if !running && left < total {
+                    face.dim = true;
+                }
+            }
             Some(Behavior::Action { action: Action::Plugin { context, .. } }) => {
                 if let Some(look) = self.plugin_looks.get(context) {
                     if auto_title {
                         if let Some(t) = &look.title {
                             face.title = t.clone();
+                            // StreamDock writes a plugin's title in the middle of the key: plugin
+                            // pictures leave room for it there (e.g. the CPU chip's dark centre).
+                            face.title_pos = face.title_pos.or(Some(TitlePos::Middle));
                         }
                     }
                     if let Some(img) = &look.image {
@@ -772,18 +916,19 @@ impl Engine {
                     }
                 }
             }
-            Some(Behavior::Action { action: Action::Audio { command } }) => {
+            Some(Behavior::Action { action: Action::Audio { command, .. } }) => {
                 if let Some(a) = self.audio {
                     let (text, on) = match command {
                         AudioCommand::ToggleMic => match a.mic_muted {
-                            Some(true) => ("MIC OFF".to_string(), false),
-                            Some(false) => ("MIC ON".to_string(), true),
-                            None => ("SEM MIC".to_string(), false),
+                            Some(true) => (tr("MIC OFF").to_string(), false),
+                            Some(false) => (tr("MIC ON").to_string(), true),
+                            None => (tr("SEM MIC").to_string(), false),
                         },
                         AudioCommand::ToggleMute if a.muted => ("MUDO".to_string(), false),
-                        AudioCommand::ToggleMute => (format!("SOM {}%", a.volume), true),
-                        AudioCommand::VolumeUp => (format!("VOL+ {}%", a.volume), !a.muted),
-                        AudioCommand::VolumeDown => (format!("VOL− {}%", a.volume), !a.muted),
+                        AudioCommand::ToggleMute => (trf("SOM {}%", &[&a.volume]), true),
+                        AudioCommand::VolumeUp => (trf("VOL+ {}%", &[&a.volume]), !a.muted),
+                        AudioCommand::VolumeDown => (trf("VOL− {}%", &[&a.volume]), !a.muted),
+                        AudioCommand::SetVolume => (trf("VOL {}%", &[&a.volume]), !a.muted),
                     };
                     if auto_title {
                         face.title = text;
@@ -819,16 +964,16 @@ impl Engine {
         let o = &self.obs;
         let (title, color): (String, u32) = match command {
             ObsCommand::ToggleRecord if o.record_paused => ("PAUSADO".into(), PAUSED),
-            ObsCommand::ToggleRecord if o.recording => ("● REC".into(), LIVE),
+            ObsCommand::ToggleRecord if o.recording => (tr("● REC").into(), LIVE),
             ObsCommand::ToggleRecord => ("REC".into(), OFF),
             ObsCommand::ToggleRecordPause if o.record_paused => ("RETOMAR".into(), PAUSED),
             ObsCommand::ToggleRecordPause => ("PAUSAR".into(), if o.recording { ON } else { OFF }),
-            ObsCommand::ToggleStream if o.streaming => ("AO VIVO".into(), LIVE),
+            ObsCommand::ToggleStream if o.streaming => (tr("AO VIVO").into(), LIVE),
             ObsCommand::ToggleStream => ("LIVE".into(), OFF),
             ObsCommand::ToggleVirtualCam => ("CAM".into(), if o.virtual_cam { ON } else { OFF }),
             ObsCommand::ToggleReplayBuffer => ("REPLAY".into(), if o.replay_buffer { ON } else { OFF }),
-            ObsCommand::SaveReplay => ("SALVAR REPLAY".into(), if o.replay_buffer { ON } else { OFF }),
-            ObsCommand::ToggleStudioMode => ("ESTÚDIO".into(), if o.studio_mode { ON } else { OFF }),
+            ObsCommand::SaveReplay => (tr("SALVAR REPLAY").into(), if o.replay_buffer { ON } else { OFF }),
+            ObsCommand::ToggleStudioMode => (tr("ESTÚDIO").into(), if o.studio_mode { ON } else { OFF }),
             ObsCommand::Screenshot => ("PRINT".into(), OFF),
             ObsCommand::SetScene { scene } => {
                 (command.label(), if !scene.is_empty() && o.scene == *scene { 0x2f6fd6 } else { OFF })
@@ -928,6 +1073,12 @@ impl Engine {
                 out.push(Output::Brightness(self.lib.brightness));
             }
             Edit::SetSleep(minutes) => self.lib.sleep_minutes = minutes,
+            Edit::SetLanguage(language) => {
+                self.lib.language = language;
+                crate::i18n::apply(language);
+                // Key texts written by the engine ("Voltar", "MIC OFF"…) change language too.
+                self.shown = vec![None; KEY_COUNT];
+            }
             Edit::SetRotation(degrees) => {
                 self.lib.rotation = crate::layout::normalize(degrees);
                 out.push(Output::Rotation(self.lib.rotation));
@@ -967,6 +1118,7 @@ impl Engine {
                 let old = std::mem::take(&mut self.lib);
                 self.lib.obs = old.obs;
                 self.lib.rotation = old.rotation;
+                self.lib.language = old.language;
                 self.lib.device = old.device;
                 self.loc = Location::default();
                 self.manual_profile = 0;
@@ -1019,7 +1171,7 @@ impl Engine {
             }
             Edit::AddProfile { name } => {
                 let id = self.lib.new_profile_id();
-                let name = if name.trim().is_empty() { format!("Perfil {}", self.lib.profiles.len() + 1) } else { name };
+                let name = if name.trim().is_empty() { trf("Perfil {}", &[&(self.lib.profiles.len() + 1)]) } else { name };
                 self.lib.profiles.push(crate::model::Profile::new(id, name));
                 self.switch_profile(self.lib.profiles.len() - 1, true);
             }
@@ -1064,6 +1216,68 @@ impl Engine {
                 self.lib.normalize();
                 // Switching manually also points `manual_profile` at the restored profile.
                 self.switch_profile(index, true);
+            }
+            Edit::MovePage { delta } => {
+                let pages = &mut self.lib.profiles[self.loc.profile].pages;
+                let to = self.loc.page as i64 + delta as i64;
+                if to < 0 || to >= pages.len() as i64 {
+                    return;
+                }
+                pages.swap(self.loc.page, to as usize);
+                self.loc.page = to as usize;
+                self.loc.folder.clear();
+            }
+            Edit::DuplicatePage => {
+                let pages = &mut self.lib.profiles[self.loc.profile].pages;
+                let mut copy = pages[self.loc.page].clone();
+                copy.renew_plugin_contexts();
+                pages.insert(self.loc.page + 1, copy);
+                self.loc.page += 1;
+                self.loc.folder.clear();
+            }
+            Edit::MoveProfile { id, delta } => {
+                let Some(i) = self.lib.profile_index(&id) else { return };
+                let to = i as i64 + delta as i64;
+                if to < 0 || to >= self.lib.profiles.len() as i64 {
+                    return;
+                }
+                let to = to as usize;
+                let (current, manual) = (self.loc.profile, self.manual_profile);
+                self.lib.profiles.swap(i, to);
+                let follow = |x: usize| if x == i { to } else if x == to { i } else { x };
+                self.loc.profile = follow(current);
+                self.manual_profile = follow(manual);
+            }
+            Edit::DuplicateProfile { id } => {
+                let Some(i) = self.lib.profile_index(&id) else { return };
+                let mut copy = self.lib.profiles[i].clone();
+                copy.id = self.lib.new_profile_id();
+                copy.name = format!("{} (cópia)", copy.name);
+                // Auto-switching by app stays with the original.
+                copy.apps.clear();
+                for page in &mut copy.pages {
+                    page.renew_plugin_contexts();
+                }
+                self.lib.profiles.insert(i + 1, copy);
+                self.lib.normalize();
+                if self.manual_profile > i {
+                    self.manual_profile += 1;
+                }
+                self.switch_profile(i + 1, true);
+            }
+            Edit::LoadLibrary { library } => {
+                self.lib = *library;
+                self.lib.normalize();
+                self.loc = Location::default();
+                self.manual_profile = self.lib.profile_index(&self.lib.default_profile).unwrap_or(0);
+                self.loc.profile = self.manual_profile;
+                self.auto_switched = false;
+                self.toggles.clear();
+                self.cycles.clear();
+                self.carousel_at.clear();
+                self.shown = vec![None; KEY_COUNT];
+                out.push(Output::Brightness(self.lib.brightness));
+                out.push(Output::Rotation(self.lib.rotation));
             }
             Edit::RenameProfile { id, name } => {
                 let Some(i) = self.lib.profile_index(&id) else { return };
@@ -1281,9 +1495,9 @@ mod tests {
     #[test]
     fn multi_action_keeps_order_and_caps_waits() {
         let steps = vec![
-            Step::Run { action: Action::Open { target: "obs".into() } },
+            Step::Run { action: Action::Open { target: "obs".into(), args: String::new() } },
             Step::Wait { ms: 999_999 },
-            Step::Run { action: Action::Brightness { change: 30 } },
+            Step::Run { action: Action::Brightness { change: 30, level: None } },
             Step::Run { action: hotkey("ctrl+f1") },
         ];
         let slot = KeySlot { tap: Some(Behavior::Multi { steps, mode: Default::default() }), ..Default::default() };
@@ -1293,7 +1507,7 @@ mod tests {
         assert_eq!(
             runs(&out),
             vec![vec![
-                Step::Run { action: Action::Open { target: "obs".into() } },
+                Step::Run { action: Action::Open { target: "obs".into(), args: String::new() } },
                 Step::Wait { ms: MAX_WAIT_MS },
                 Step::Run { action: hotkey("ctrl+f1") },
             ]]
@@ -1440,8 +1654,8 @@ mod tests {
 
     #[test]
     fn audio_keys_show_live_state() {
-        let mic = KeySlot::with_action("", Action::Audio { command: AudioCommand::ToggleMic });
-        let vol = KeySlot::with_action("", Action::Audio { command: AudioCommand::VolumeUp });
+        let mic = KeySlot::with_action("", Action::Audio { command: AudioCommand::ToggleMic, amount: None });
+        let vol = KeySlot::with_action("", Action::Audio { command: AudioCommand::VolumeUp, amount: None });
         let mut e = engine_with(vec![(0, mic), (1, vol)]);
         assert!(e.wants_audio());
         let t = Instant::now();
@@ -1671,5 +1885,144 @@ mod tests {
         assert_eq!(e.library().profiles[1].id, removed.id);
         assert_eq!(e.library().profiles[1].name, "Jogo");
         assert_eq!(e.location().profile, 1);
+    }
+
+    #[test]
+    fn pages_and_profiles_can_be_moved_and_duplicated() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let plugin_key = KeySlot {
+            tap: Some(Behavior::Action {
+                action: Action::Plugin { plugin: "p".into(), action: "p.a".into(), context: "ctx-1".into(), settings: "{}".into() },
+            }),
+            ..Default::default()
+        };
+        e.handle(Input::Edit(Edit::SetKey { key: 2, slot: Some(plugin_key) }), t);
+        e.handle(Input::Edit(Edit::DuplicatePage), t);
+        let pages = &e.library().profiles[0].pages;
+        assert_eq!(pages.len(), 2);
+        assert_eq!(e.location().page, 1, "shows the copy");
+        let context = |page: &Page| match &page.keys[2].as_ref().unwrap().tap {
+            Some(Behavior::Action { action: Action::Plugin { context, .. } }) => context.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(context(&pages[0]), context(&pages[1]), "the copy gets its own plugin context");
+
+        e.handle(Input::Edit(Edit::SetKey { key: 0, slot: Some(KeySlot::default()) }), t);
+        e.handle(Input::Edit(Edit::MovePage { delta: -1 }), t);
+        assert_eq!(e.location().page, 0, "follows the moved page");
+        e.handle(Input::Edit(Edit::MovePage { delta: -1 }), t);
+        assert_eq!(e.location().page, 0, "cannot move past the start");
+
+        let first = e.library().profiles[0].id.clone();
+        e.handle(Input::Edit(Edit::DuplicateProfile { id: first.clone() }), t);
+        assert_eq!(e.library().profiles.len(), 2);
+        assert!(e.library().profiles[1].name.ends_with("(cópia)"));
+        assert_eq!(e.location().profile, 1);
+        e.handle(Input::Edit(Edit::MoveProfile { id: first.clone(), delta: 1 }), t);
+        assert_eq!(e.library().profiles[1].id, first);
+        assert_eq!(e.location().profile, 0, "the copy is still the one shown");
+    }
+
+    #[test]
+    fn a_saved_library_can_be_loaded_back() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let saved = e.library().clone();
+        e.handle(Input::Edit(Edit::AddProfile { name: "Novo".into() }), t);
+        e.handle(Input::Edit(Edit::ResetSettings), t);
+        e.handle(Input::Edit(Edit::LoadLibrary { library: Box::new(saved.clone()) }), t);
+        assert_eq!(*e.library(), saved);
+        assert_eq!(e.location().profile, 0);
+    }
+
+    #[test]
+    fn timer_counts_down_pauses_and_resets() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let timer = KeySlot { tap: Some(Behavior::Action { action: Action::Timer { seconds: 60, sound: None } }), ..Default::default() };
+        e.handle(Input::Edit(Edit::SetKey { key: 0, slot: Some(timer) }), t);
+        assert_eq!(e.snapshot().faces[0].title, "01:00");
+        let press = |e: &mut Engine, at: Instant| {
+            e.handle(Input::KeyDown(0), at);
+            e.handle(Input::KeyUp(0), at);
+        };
+        press(&mut e, t);
+        e.handle(Input::Tick, t + Duration::from_secs(10));
+        assert_eq!(e.snapshot().faces[0].title, "00:50");
+        press(&mut e, t + Duration::from_secs(10));
+        e.handle(Input::Tick, t + Duration::from_secs(30));
+        assert_eq!(e.snapshot().faces[0].title, "00:50", "paused");
+        assert!(e.snapshot().faces[0].dim);
+        press(&mut e, t + Duration::from_secs(30));
+        e.handle(Input::Tick, t + Duration::from_secs(90));
+        assert_eq!(e.snapshot().faces[0].title, "00:00");
+        assert_eq!(e.snapshot().faces[0].color, 0xb83a3a, "ended");
+        press(&mut e, t + Duration::from_secs(91));
+        assert_eq!(e.snapshot().faces[0].title, "01:00", "reset");
+    }
+
+    #[test]
+    fn deck_sleep_key_turns_the_screen_off_until_the_next_press() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let sleep = KeySlot { tap: Some(Behavior::Action { action: Action::DeckSleep }), ..Default::default() };
+        e.handle(Input::Edit(Edit::SetKey { key: 1, slot: Some(sleep) }), t);
+        let mut out = e.handle(Input::KeyDown(1), t);
+        out.extend(e.handle(Input::KeyUp(1), t));
+        assert!(out.iter().any(|o| matches!(o, Output::Brightness(0))));
+        assert!(e.snapshot().asleep);
+        e.handle(Input::KeyDown(3), t + Duration::from_secs(5));
+        assert!(!e.snapshot().asleep);
+    }
+
+    #[test]
+    fn timer_plays_its_sound_once_when_it_ends() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let timer = KeySlot {
+            tap: Some(Behavior::Action { action: Action::Timer { seconds: 5, sound: Some("fim.mp3".into()) } }),
+            ..Default::default()
+        };
+        e.handle(Input::Edit(Edit::SetKey { key: 0, slot: Some(timer) }), t);
+        e.handle(Input::KeyDown(0), t);
+        e.handle(Input::KeyUp(0), t);
+        let sound = |out: &[Output]| out.iter().filter(|o| matches!(o, Output::Run(s) if matches!(s.as_slice(), [Step::Run { action: Action::Sound { .. } }]))).count();
+        assert_eq!(sound(&e.handle(Input::Tick, t + Duration::from_secs(4))), 0);
+        assert_eq!(sound(&e.handle(Input::Tick, t + Duration::from_secs(5))), 1, "rings at zero");
+        assert_eq!(sound(&e.handle(Input::Tick, t + Duration::from_secs(6))), 0, "only once");
+    }
+
+    #[test]
+    fn brightness_can_be_set_to_an_exact_level() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let key = KeySlot::with_action("", Action::Brightness { change: 0, level: Some(25) });
+        e.handle(Input::Edit(Edit::SetKey { key: 0, slot: Some(key) }), t);
+        let mut out = e.handle(Input::KeyDown(0), t);
+        out.extend(e.handle(Input::KeyUp(0), t));
+        assert!(out.iter().any(|o| matches!(o, Output::Brightness(25))));
+        assert_eq!(e.library().brightness, 25);
+    }
+
+    #[test]
+    fn plugin_titles_show_over_the_default_picture() {
+        let mut e = engine_with(vec![]);
+        let t = Instant::now();
+        let key = KeySlot {
+            appearance: Appearance { icon: Some("cpu.jpg".into()), ..Default::default() },
+            tap: Some(Behavior::Action {
+                action: Action::Plugin { plugin: "p".into(), action: "p.cpu".into(), context: "c1".into(), settings: "{}".into() },
+            }),
+            hold: None,
+        };
+        e.handle(Input::Edit(Edit::SetKey { key: 0, slot: Some(key) }), t);
+        e.handle(Input::Plugin(PluginUpdate::Title { context: "c1".into(), title: Some("13%".into()) }), t);
+        let f = &e.snapshot().faces[0];
+        assert_eq!(f.title, "13%", "the plugin's text is shown");
+        assert_eq!(f.title_pos, Some(TitlePos::Middle), "in the middle, like StreamDock");
+        assert_eq!(f.icon, FaceIcon::File("cpu.jpg".into()), "over the default picture");
+        e.handle(Input::Plugin(PluginUpdate::Image { context: "c1".into(), image: Some(Arc::from(&b"png"[..])) }), t);
+        assert!(matches!(e.snapshot().faces[0].icon, FaceIcon::Art(_)), "a drawn image replaces it");
     }
 }

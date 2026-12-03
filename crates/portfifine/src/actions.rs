@@ -85,13 +85,19 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
     match action {
         Action::Hotkey { keys } => win::send_chord(&parse_hotkey(keys)?),
         Action::Media { key } => win::send_chord(&[media_vkey(*key)]),
-        Action::Open { target } => {
+        Action::Open { target, args } => {
             if target.trim().is_empty() {
-                return Err("Nenhum destino definido para abrir".into());
+                return Err(deckcore::i18n::tr("Nenhum destino definido para abrir").into());
             }
-            win::open(target.trim())
+            win::open(target.trim(), args.trim())
         }
-        Action::Text { text } => win::type_text(text),
+        Action::Text { text, enter } => {
+            win::type_text(text)?;
+            if *enter {
+                win::send_chord(&[VKey { vk: 0x0D, extended: false }])?;
+            }
+            Ok(())
+        }
         Action::Spotify { command } => {
             let mut guard = ctx.spotify.lock().unwrap();
             spotify::ensure_loaded(&mut guard)?;
@@ -99,10 +105,10 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
         }
         // Applied by the engine; never reaches the executor.
         Action::Brightness { .. } => Ok(()),
-        Action::Audio { command } => audio::run(*command),
+        Action::Audio { command, amount } => audio::run(*command, *amount),
         Action::Sound { path, volume } => {
             if path.trim().is_empty() {
-                return Err("Nenhum arquivo de som escolhido".into());
+                return Err(deckcore::i18n::tr("Nenhum arquivo de som escolhido").into());
             }
             let report = ctx.report.clone();
             ctx.sounds.play(path.trim(), *volume, move |e| report(e));
@@ -116,6 +122,9 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
         Action::Mouse { action } => win::mouse(*action),
         // Plugin keys talk to their plugin directly (keyDown/keyUp from the engine).
         Action::Plugin { .. } => Ok(()),
+        // Applied by the engine; never reach the executor.
+        Action::Timer { .. } | Action::DeckSleep => Ok(()),
+        Action::CloseApp { exe } => close_app(exe),
         Action::Obs { command } => {
             let report = ctx.report.clone();
             ctx.obs.command(command.clone(), move |e| report(e));
@@ -132,8 +141,8 @@ fn system(command: SystemCommand) -> Result<(), String> {
         SystemCommand::TaskManager => win::send_chord(&[k(0x11), k(0x10), k(0x1B)]), // ctrl+shift+esc
         SystemCommand::Explorer => win::send_chord(&[win, k(0x45)]), // win+e
         SystemCommand::Screenshot => win::send_chord(&[win, k(0x10), k(0x53)]), // win+shift+s
-        SystemCommand::Calculator => win::open("calc"),
-        SystemCommand::Settings => win::open("ms-settings:"),
+        SystemCommand::Calculator => win::open("calc", ""),
+        SystemCommand::Settings => win::open("ms-settings:", ""),
         SystemCommand::Lock => win::lock(),
         SystemCommand::Sleep => win::sleep(),
     }
@@ -186,7 +195,7 @@ mod win {
         if sent as usize == inputs.len() {
             Ok(())
         } else {
-            Err("O Windows bloqueou o envio de teclas (janela de administrador em foco?)".into())
+            Err(deckcore::i18n::tr("O Windows bloqueou o envio de teclas (janela de administrador em foco?)").into())
         }
     }
 
@@ -205,7 +214,7 @@ mod win {
             inputs.push(key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
         }
         if inputs.is_empty() {
-            return Err("Nenhum texto definido".into());
+            return Err(deckcore::i18n::tr("Nenhum texto definido").into());
         }
         send(&inputs)
     }
@@ -236,7 +245,7 @@ mod win {
                 return if unsafe { SetCursorPos(x, y) } != 0 {
                     Ok(())
                 } else {
-                    Err("Não foi possível mover o cursor".into())
+                    Err(deckcore::i18n::tr("Não foi possível mover o cursor").into())
                 };
             }
         };
@@ -247,7 +256,7 @@ mod win {
         if unsafe { LockWorkStation() } != 0 {
             Ok(())
         } else {
-            Err("Não foi possível bloquear o PC".into())
+            Err(deckcore::i18n::tr("Não foi possível bloquear o PC").into())
         }
     }
 
@@ -255,7 +264,7 @@ mod win {
         if unsafe { SetSuspendState(0, 0, 0) } != 0 {
             Ok(())
         } else {
-            Err("O Windows não permitiu suspender o PC".into())
+            Err(deckcore::i18n::tr("O Windows não permitiu suspender o PC").into())
         }
     }
 
@@ -263,15 +272,17 @@ mod win {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
     }
 
-    pub fn open(target: &str) -> Result<(), String> {
+    /// Opens a file, folder, URL or program; `args` go to the program's command line.
+    pub fn open(target: &str, args: &str) -> Result<(), String> {
         let op = wide("open");
         let file = wide(target);
+        let params = wide(args);
         let res = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
                 op.as_ptr(),
                 file.as_ptr(),
-                std::ptr::null(),
+                if args.is_empty() { std::ptr::null() } else { params.as_ptr() },
                 std::ptr::null(),
                 SW_SHOWNORMAL,
             )
@@ -279,9 +290,31 @@ mod win {
         if res as isize > 32 {
             Ok(())
         } else {
-            Err(format!("Não foi possível abrir \"{target}\""))
+            Err(deckcore::i18n::trf("Não foi possível abrir \"{}\"", &[&target]))
         }
     }
+}
+
+
+/// Asks a program to close (like its X button), by file name such as `chrome.exe`.
+fn close_app(exe: &str) -> Result<(), String> {
+    let exe = exe.trim();
+    if exe.is_empty() {
+        return Err(deckcore::i18n::tr("Nenhum programa escolhido para fechar").into());
+    }
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    let name = if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") };
+    if !winsys::process::is_running(&name) {
+        return Err(format!("{name} não está aberto"));
+    }
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("taskkill")
+        .args(["/IM", &name])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -300,7 +333,7 @@ mod tests {
     #[test]
     fn new_actions_round_trip_as_json() {
         for a in [
-            Action::Audio { command: deckcore::AudioCommand::ToggleMic },
+            Action::Audio { command: deckcore::AudioCommand::ToggleMic, amount: None },
             Action::Sound { path: r"C:\sons\aplausos.mp3".into(), volume: 70 },
             Action::StopSounds,
             Action::System { command: SystemCommand::Lock },

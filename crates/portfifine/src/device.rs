@@ -23,7 +23,7 @@ pub enum Command {
 }
 
 pub enum Signal {
-    Connected { serial: Option<String>, devices: Vec<String> },
+    Connected { serial: Option<String>, devices: Vec<String>, firmware: Option<String> },
     /// The deck cannot be opened; `fifine` = the official app is running and holds it.
     Unavailable { fifine: bool },
     /// Key event at a logical (as-seen) position.
@@ -33,7 +33,7 @@ pub enum Signal {
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(10);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(15);
-/// USB budget (see docs/ROADMAP.md, 3.1): key updates and bytes per second for animations.
+/// USB budget: key updates and bytes per second for animations.
 const MAX_UPDATES_PER_SEC: f64 = 60.0;
 const MAX_BYTES_PER_SEC: f64 = 1_500_000.0;
 const ANIMATION_QUALITY: u8 = 75;
@@ -138,7 +138,11 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
             connected = true;
             reported = None;
             winsys::log::info(format!("deck connected (serial {:?})", deck.serial()));
-            on_signal(Signal::Connected { serial: deck.serial().map(Into::into), devices: deck::list_serials() });
+            on_signal(Signal::Connected {
+                serial: deck.serial().map(Into::into),
+                devices: deck::list_serials(),
+                firmware: deck::firmware_version(deck.serial()),
+            });
 
             let mut last_ka = Instant::now();
             loop {

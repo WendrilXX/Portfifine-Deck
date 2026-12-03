@@ -1,0 +1,637 @@
+# English translations: portuguese<TAB>english
+Volume +	Volume +
+Volume −	Volume −
+Mudo	Mute
+Microfone	Microphone
+Volume exato	Exact volume
+Área de trabalho	Desktop
+Gerenciador de Tarefas	Task Manager
+Explorador de Arquivos	File Explorer
+Calculadora	Calculator
+Configurações	Settings
+Captura de tela	Screenshot
+Bloquear o PC	Lock PC
+Suspender o PC	Sleep PC
+Clique	Click
+Clique direito	Right click
+Clique do meio	Middle click
+Duplo clique	Double click
+Rolar para cima	Scroll up
+Rolar para baixo	Scroll down
+Mover o cursor	Move cursor
+Atalho	Hotkey
+Abrir	Open
+Texto	Text
+Brilho {}%	Brightness {}%
+Brilho {}	Brightness {}
+Volume {}%	Volume {}%
+Som	Sound
+Parar sons	Stop sounds
+Plugin	Plugin
+Desligar tela	Screen off
+Fechar	Close
+Fechar {}	Close {}
+Próxima	Next
+Anterior	Previous
+Parar	Stop
+Tocando agora	Now playing
+Sequência	Sequence
+Aleatória	Random
+Em ciclo	Cycle
+Carrossel	Carousel
+Voltar	Back
+Pág. {}	Pg. {}
+MIC OFF	MIC OFF
+MIC ON	MIC ON
+SEM MIC	NO MIC
+SOM {}%	SOUND {}%
+VOL+ {}%	VOL+ {}%
+VOL− {}%	VOL− {}%
+VOL {}%	VOL {}%
+● REC	● REC
+AO VIVO	LIVE
+SALVAR REPLAY	SAVE REPLAY
+ESTÚDIO	STUDIO
+Perfil {}	Profile {}
+Digite um atalho, por exemplo ctrl+shift+m	Type a shortcut, for example ctrl+shift+m
+Tecla desconhecida: "{}"	Unknown key: "{}"
+Loja	Store
+Tecla {}	Key {}
+Automático (Windows)	Automatic (Windows)
+Tecla {} de {}	Key {} of {}
+Padrão	Default
+Gravar	Record
+Pausar gravação	Pause recording
+Transmitir	Stream
+Câmera virtual	Virtual camera
+Replay buffer	Replay buffer
+Salvar replay	Save replay
+Modo estúdio	Studio mode
+Captura do OBS	OBS screenshot
+Cena	Scene
+Fonte	Source
+Áudio	Audio
+Sistema	System
+OBS Studio	OBS Studio
+Mouse	Mouse
+Mídia do Windows	Windows media
+Spotify	Spotify
+Deck	Deck
+Avançado	Advanced
+Atalho de teclado	Keyboard shortcut
+Envia uma combinação como Ctrl+Shift+M	Sends a combination like Ctrl+Shift+M
+Abre um site, arquivo, pasta ou programa	Opens a website, file, folder or program
+Digitar texto	Type text
+Escreve um texto na janela em foco	Types text into the focused window
+Fechar programa	Close program
+Fecha um programa aberto, como o X da janela	Closes an open program, like the window's X
+Comando do Windows	Windows command
+Muta/desmuta o microfone e mostra o estado na tecla	Mutes/unmutes the microphone and shows it on the key
+Muta/desmuta o som do PC e mostra o estado	Mutes/unmutes the PC sound and shows it
+Deixa o volume do Windows num nível escolhido	Sets the Windows volume to a chosen level
+Volume do Windows; a tecla mostra o nível	Windows volume; the key shows the level
+Tocar som	Play sound
+Toca um arquivo de áudio (soundboard)	Plays an audio file (soundboard)
+Para todos os sons tocando	Stops every sound playing
+Inicia/para a gravação; a tecla fica vermelha gravando	Starts/stops recording; the key turns red while recording
+Inicia/para a transmissão; vermelha ao vivo	Starts/stops streaming; red while live
+Salva um PNG da cena atual em Imagens	Saves a PNG of the current scene in Pictures
+Comando do OBS Studio	OBS Studio command
+Trocar de cena	Switch scene
+Vai para uma cena; a tecla acende na cena atual	Goes to a scene; the key lights up on the current scene
+Mostrar/ocultar fonte	Show/hide source
+Liga e desliga uma fonte (webcam, overlay…)	Turns a source on and off (webcam, overlay…)
+Mutar áudio	Mute audio
+Muta uma fonte de áudio do OBS (mic, desktop…)	Mutes an OBS audio source (mic, desktop…)
+Simula o mouse	Simulates the mouse
+Tecla de mídia do Windows	Windows media key
+Mostra a capa e a música atual	Shows the cover and the current song
+Controle local do app do Spotify	Local control of the Spotify app
+Pasta	Folder
+Abre mais 14 teclas; a tecla 1 vira Voltar	Opens 14 more keys; key 1 becomes Back
+Trocar perfil	Switch profile
+Mostra outro perfil no deck	Shows another profile on the deck
+Página anterior	Previous page
+Volta uma página do perfil	Goes back one page of the profile
+Próxima página	Next page
+Vai para a próxima página do perfil	Goes to the next page of the profile
+Ir para a página	Go to page
+Vai direto para uma página escolhida	Goes straight to a chosen page
+Indicador de página	Page indicator
+Mostra "2/3"; ao tocar, vai para a próxima página	Shows "2/3"; a press goes to the next page
+Brilho	Brightness
+Aumenta, diminui ou fixa o brilho do deck	Raises, lowers or sets the deck brightness
+Desligar a tela	Turn off screen
+Apaga as teclas até o próximo toque	Turns the keys off until the next press
+Timer	Timer
+Contagem regressiva na tecla; tocar inicia e pausa	Countdown on the key; a press starts and pauses
+Ação aleatória	Random action
+Cada toque executa uma ação sorteada da lista	Each press runs a random action from the list
+Cada toque executa a próxima ação da lista	Each press runs the next action in the list
+A tecla troca de ação sozinha; o toque executa a que aparece	The key changes action by itself; a press runs the one shown
+Multi-ação	Multi-action
+Vários passos em sequência, com esperas	Several steps in sequence, with waits
+Alternar	Toggle
+Alterna entre duas ações a cada toque (ex.: mic on/off)	Switches between two actions on each press (e.g. mic on/off)
+Mídia	Media
+Windows	Windows
+Cena do OBS	OBS scene
+Esperar	Wait
+Texto a digitar	Text to type
+mm:ss, ex.: 5:00	mm:ss, e.g. 5:00
+programa.exe, ex.: chrome.exe	program.exe, e.g. chrome.exe
+x, y (pixels da tela)	x, y (screen pixels)
+Nome da cena no OBS	Scene name in OBS
+Nome do áudio no OBS	Audio name in OBS
+Título na tecla	Title on the key
+Título no 2º estado	Title in the 2nd state
+Argumentos (opcional), ex.: --incognito	Arguments (optional), e.g. --incognito
+Abrir {}	Open {}
+Página {}	Page {}
+Esperar {} ms	Wait {} ms
+este pacote é de outro app	this pack belongs to another app
+APPDATA não definido	APPDATA is not set
+não foi possível abrir o arquivo: {}	could not open the file: {}
+o arquivo não é um pacote de ícones válido	the file is not a valid icon pack
+o pacote contém caminhos inválidos	the pack contains invalid paths
+o arquivo não contém uma pasta .sdIconPack	the file has no .sdIconPack folder
+falha ao extrair: {}	extraction failed: {}
+o pacote não tem manifest.json válido	the pack has no valid manifest.json
+o arquivo não é um perfil válido	the file is not a valid profile
+o perfil tem arquivos demais	the profile has too many files
+o perfil contém caminhos inválidos	the profile contains invalid paths
+o perfil é grande demais	the profile is too large
+o perfil não tem teclas	the profile has no keys
+Perfil importado	Imported profile
+caminho do app desconhecido	unknown app path
+não foi possível iniciar {}: {}	could not start {}: {}
+o núcleo não enviou o estado inicial	the core did not send its initial state
+o arquivo não é um plugin válido	the file is not a valid plugin
+o plugin contém caminhos inválidos	the plugin contains invalid paths
+o arquivo não contém uma pasta .sdPlugin	the file has no .sdPlugin folder
+o plugin não tem manifest.json	the plugin has no manifest.json
+não foi possível instalar (o plugin está em uso?): {}	could not install (is the plugin in use?): {}
+não foi possível criar o arquivo: {}	could not create the file: {}
+não foi possível ler {}: {}	could not read {}: {}
+o arquivo não é um perfil do Portfifine	the file is not a Portfifine profile
+perfil inválido: {}	invalid profile: {}
+o arquivo contém caminhos inválidos	the file contains invalid paths
+resposta inválida da loja	invalid answer from the store
+arquivo maior que o permitido	file larger than allowed
+a loja não respondeu ({})	the store did not answer ({})
+endereço do arquivo não permitido	file address not allowed
+falha ao baixar ({})	download failed ({})
+download incompleto	incomplete download
+Buscar na loja…	Search the store…
+Por {} · 	By {} ·
+Instalar o plugin "{}"?	Install the plugin "{}"?
+Instalar	Install
+Cancelar	Cancel
+Loja: perfil "{}" adicionado ({} teclas)	Store: profile "{}" added ({} keys)
+⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}	⚠ No Portfifine action (kept with image/title only): {}
+ · {} sem equivalente (veja o registro)	 · {} without an equivalent (see the log)
+Perfil "{}" adicionado e ativado ({}){}	Profile "{}" added and active ({}){}
+Loja: plugin "{}" instalado	Store: plugin "{}" installed
+Plugin "{}" instalado: as ações já estão na biblioteca	Plugin "{}" installed: its actions are already in the library
+Loja: pacote "{}" instalado	Store: pack "{}" installed
+Pacote "{}" instalado: veja na aba Ícones	Pack "{}" installed: see the Icons tab
+"{}" não foi instalado: {}	"{}" was not installed: {}
+Plugins	Plugins
+Ícones	Icons
+Perfis	Profiles
+Voltar ao deck	Back to the deck
+Mais baixados	Most downloaded
+Mais recentes	Newest
+Buscar a lista de novo	Load the list again
+Carregando a loja…	Loading the store…
+Não foi possível abrir a loja	Could not open the store
+Tentar de novo	Try again
+Todas ({})	All ({})
+Sem conexão com a loja: mostrando a última lista salva.	No connection to the store: showing the last saved list.
+Perfis prontos da Mirabox. Cada um vira um perfil novo no Portfifine; nada do que você já tem é alterado.	Ready-made profiles from Mirabox. Each becomes a new profile in Portfifine; nothing you already have is changed.
+Catálogo da Mirabox (o mesmo da loja da Fifine). Os arquivos só vêm do servidor oficial deles, por HTTPS.	Mirabox catalog (the same as the Fifine store). Files only come from their official server, over HTTPS.
+Nada encontrado.	Nothing found.
+Preparando…	Preparing…
+Adicionado	Added
+Instalado	Installed
+Falhou	Failed
+Atualizar	Update
+Você tem a versão {}; a loja tem a {}	You have version {}; the store has {}
+Adicionar	Add
+por {}	by {}
+Ajuda	Help
+N3 · 6 teclas e botões	N3 · 6 keys and knobs
+Buscar ação…	Search actions…
+Buscar ícone…	Search icons…
+Buscar plugin…	Search plugins…
+Nome do perfil	Profile name
+programa.exe (ex.: obs64.exe)	program.exe (e.g. obs64.exe)
+Senha do servidor WebSocket	WebSocket server password
+Deck conectado	Deck connected
+O fifine Control Deck está usando o deck	The fifine Control Deck app is using the deck
+Deck desconectado	Deck disconnected
+OBS conectado (websocket {})	OBS connected (websocket {})
+⚠ O fifine Control Deck está aberto e também controla o deck	⚠ The fifine Control Deck app is open and also controls the deck
+⚠ O núcleo parou; reiniciando…	⚠ The core stopped; restarting…
+Núcleo reiniciado	Core restarted
+fifine Control Deck fechado; conectando ao deck…	fifine Control Deck closed; connecting to the deck…
+O fifine Control Deck já estava fechado	fifine Control Deck was already closed
+Tecla {} copiada	Key {} copied
+Alteração desfeita	Change undone
+Página {} restaurada	Page {} restored
+Perfil "{}" restaurado	Profile "{}" restored
+⚠ {}	⚠ {}
+Remover a página {}?	Remove page {}?
+será apagada	will be deleted
+serão apagadas	will be deleted
+Remover página	Remove page
+Página {} removida	Page {} removed
+página	page
+páginas	pages
+Remover o perfil "{}"?	Remove the profile "{}"?
+Remover perfil	Remove profile
+Perfil "{}" removido	Profile "{}" removed
+Usar imagem	Use image
+Escolher	Choose
+AmpliGame D6{}	AmpliGame D6{}
+Procurando o deck…	Looking for the deck…
+Reiniciando o núcleo…	Restarting the core…
+O fifine Control Deck também está controlando o deck	The fifine Control Deck app is also controlling the deck
+⚡ trocado pelo app em foco	⚡ switched by the app in focus
+⚡ automático	⚡ automatic
+Perfil no deck · {} no total	Profile on the deck · {} in total
+Perfil	Profile
+Deck Studio	Deck Studio
+Salvo automaticamente: cada mudança é gravada na hora e fechar a janela não perde nada	Saved automatically: every change is stored right away and closing the window loses nothing
+Fechar a Fifine	Close Fifine
+← Sair da pasta	← Leave folder
+Voltar (Esc)	Back (Esc)
+Dentro de uma pasta	Inside a folder
+Editar página	Edit page
+Duplicar, mover, fundo da página e remover	Duplicate, move, page background and remove
+As páginas voltam ao sair da pasta	Pages come back when you leave the folder
+Página anterior (PgUp)	Previous page (PgUp)
+Página {} de {}	Page {} of {}
+Próxima página (PgDn)	Next page (PgDn)
+Nova página depois desta	New page after this one
++ Página	+ Page
+Usar como fundo	Use as background
+Página duplicada	Page duplicated
+Salvar	Save
+Renomear	Rename
+Novo perfil	New profile
+Configurar perfil…	Profile settings…
+Testar	Test
+Copiar	Copy
+Colar	Paste
+Limpar tecla	Clear key
+Nenhum programa com janela aberto	No program with an open window
+Todos os pacotes ({})	All packs ({})
+Duplicar página	Duplicate page
+Mover para a esquerda	Move left
+Mover para a direita	Move right
+Trocar fundo…	Change background…
+Fundo da página…	Page background…
+Tirar o fundo	Remove background
+Remover página…	Remove page…
+Desfazer	Undo
+Ações	Actions
+Ações (Ctrl+1)	Actions (Ctrl+1)
+Ícones (Ctrl+2)	Icons (Ctrl+2)
+Plugins (Ctrl+3)	Plugins (Ctrl+3)
+Perfil (Ctrl+4)	Profile (Ctrl+4)
+Sistema (Ctrl+5)	System (Ctrl+5)
+ ({})	 ({})
+Clique na ação que a tecla {} faz ao segurar	Click the action key {} runs when held
+Nenhuma ação nativa encontrada. Há {} em Plugins.	No built-in action found. There are {} in Plugins.
+Nenhuma ação encontrada.	No action found.
+Nenhum plugin ativo. Plugins trazem ações de outros programas (Discord, OBS, VS Code…).	No active plugin. Plugins bring actions from other programs (Discord, OBS, VS Code…).
+Nenhuma ação de plugin encontrada. Há {} em Nativas.	No plugin action found. There are {} in Built-in.
+Arquivo…	File…
+Instalar um arquivo .streamDeckPlugin	Install a .streamDeckPlugin file
+Nenhum plugin instalado. Pegue um na Loja ou instale um arquivo .streamDeckPlugin.	No plugin installed. Get one in the Store or install a .streamDeckPlugin file.
+Nenhum plugin encontrado.	No plugin found.
+Ativado	Enabled
+Desinstalar…	Uninstall…
+1 ação	1 action
+v{} · {}	v{} · {}
+por {} · v{} · {}	by {} · v{} · {}
+Instalando…	Installing…
+Plugin {} instalado: as ações já estão na biblioteca	Plugin {} installed: its actions are already in the library
+Desinstalar o plugin "{}"?	Uninstall the plugin "{}"?
+As teclas que usam este plugin ficam sem ação até ele ser instalado de novo.	Keys that use this plugin do nothing until it is installed again.
+Desinstalar	Uninstall
+Não foi possível abrir a configuração do plugin: {}	Could not open the plugin settings: {}
+Importar	Import
+Pacote "{}" importado	Pack "{}" imported
+Pacote não importado: {}	Pack not imported: {}
+Remover o pacote "{}"?	Remove the pack "{}"?
+As teclas que usam ícones dele ficam sem imagem. Dá para instalar de novo pela Loja.	Keys that use its icons lose their picture. You can install it again from the Store.
+Remover	Remove
+Pacote "{}" removido	Pack "{}" removed
+Não foi possível remover "{}": {}	Could not remove "{}": {}
+Pacote	Pack
+Importando…	Importing…
+Baixar pacotes de ícones	Download icon packs
+Importar um arquivo .streamDeckIconPack	Import a .streamDeckIconPack file
+Remover "{}"…	Remove "{}"…
+Nenhum pacote ainda. Pegue um na Loja ou importe um arquivo .streamDeckIconPack (os do Marketplace da Elgato funcionam).	No packs yet. Get one in the Store or import a .streamDeckIconPack file (Elgato Marketplace ones work).
+Ver todos	See all
+Mostrando {} de {}. Busque para achar outros.	Showing {} of {}. Search to find others.
+Nenhum ícone encontrado.	No icon found.
+Importando perfis…	Importing profiles…
+Nenhum perfil da Fifine ou do Elgato encontrado neste PC	No Fifine or Elgato profile found on this PC
+Perfil "{}" importado ({})	Profile "{}" imported ({})
+ · {} sem equivalente (veja Sistema → Eventos)	 · {} without an equivalent (see System → Events)
+1 perfil importado	1 profile imported
+Escolher programa	Choose program
+1 página	1 page
+ · trocado agora pelo app em foco	 · switched now by the app in focus
+O deck mostra este perfil ao ligar. Para trocar, abra outro perfil e marque nele.	The deck shows this profile when it starts. To change it, open another profile and turn it on there.
+Mostrar este perfil quando o deck liga.	Show this profile when the deck starts.
+Perfil inicial	Start-up profile
+Tirar	Remove
+Quando um destes programas estiver em foco, o deck troca para este perfil e volta ao sair dele.	When one of these programs is in focus, the deck switches to this profile and back when you leave it.
+Nenhum programa: este perfil só muda quando você escolhe.	No program: this profile only changes when you choose it.
+Escolher entre os programas abertos agora	Choose from the programs open now
+Programas abertos	Open programs
+Adiciona o nome digitado (Enter também)	Adds the typed name (Enter works too)
+Procurar .exe…	Browse .exe…
+Duplicar	Duplicate
+Perfil duplicado	Profile duplicated
+Remover…	Remove…
+Nome	Name
+Troca automática	Automatic switching
+Organizar · {} de {}	Organize · {} of {}
+Adicionar perfis	Add profiles
+Da Fifine / Elgato	From Fifine / Elgato
+Traz os perfis do fifine Control Deck e do Elgato Stream Deck deste PC	Brings the profiles of fifine Control Deck and Elgato Stream Deck on this PC
+Um arquivo .portfifine exportado de outro PC	A .portfifine file exported from another PC
+Tudo entra como perfil novo; nada do que você já tem é alterado.	Everything comes in as a new profile; nothing you already have is changed.
+Compartilhar	Share
+Exportar este perfil…	Export this profile…
+Gera um arquivo .portfifine com teclas, imagens, GIFs e sons: serve de backup ou para levar a outro PC.	Creates a .portfifine file with keys, images, GIFs and sounds: a backup, or to take to another PC.
+Perfil "{}" exportado para {}	Profile "{}" exported to {}
+Não foi possível exportar: {}	Could not export: {}
+Perfil "{}" importado e ativado	Profile "{}" imported and active
+A porta do OBS precisa ser um número entre 1 e 65535 ("{}" não é). O padrão é 4455.	The OBS port must be a number from 1 to 65535 ("{}" is not). The default is 4455.
+Desligado	Off
+Conectado (obs-websocket {})	Connected (obs-websocket {})
+Conectando…	Connecting…
+Endereço	Address
+Porta	Port
+Senha	Password
+Ocultar a senha	Hide password
+Mostrar a senha	Show password
+Salvar e reconectar	Save and reconnect
+Conectar	Connect
+Desligar	Turn off
+No OBS: Ferramentas → Configurações do servidor WebSocket → ative e copie a senha. Ela fica salva só neste PC.	In OBS: Tools → WebSocket Server Settings → enable it and copy the password. It is only stored on this PC.
+Conectado, mas o app da Fifine também está aberto	Connected, but the Fifine app is open too
+Conectado	Connected
+Procurando… confira o cabo USB	Searching… check the USB cable
+O app da Fifine está usando o deck	The Fifine app is using the deck
+fifine AmpliGame D6	fifine AmpliGame D6
+Número de série: {}	Serial number: {}
+Firmware: {}	Firmware: {}
+Quando o app da Fifine abrir, perguntar se pode fechá-lo (os dois juntos fazem o deck piscar).	When the Fifine app opens, ask to close it (both together make the deck flicker).
+Avisar	Warn
+Não foi possível salvar o aviso da Fifine: {}	Could not save the Fifine warning: {}
+Vários decks conectados — escolha qual usar:	Several decks connected — choose which one to use:
+Abrir pasta de dados	Open data folder
+%APPDATA%\Portfifine: perfis, imagens, ícones, plugins e registros	%APPDATA%\Portfifine: profiles, images, icons, plugins and logs
+Restaurar padrão…	Restore defaults…
+Cópia de {}	Backup from {}
+Voltar para esta cópia	Go back to this backup
+Cópias de segurança, criadas ao restaurar o padrão:	Backups, made when restoring defaults:
+Voltar para esta cópia de segurança?	Go back to this backup?
+Os perfis, páginas e teclas de agora são trocados pelos da cópia. Antes disso, o estado atual também é salvo como cópia.	Your current profiles, pages and keys are replaced by the backup's. The current state is saved as a backup first.
+Restaurar cópia	Restore backup
+Não foi possível ler a cópia: {}	Could not read the backup: {}
+A cópia está danificada: {}	The backup is damaged: {}
+Cópia de segurança restaurada	Backup restored
+Restaurar o Portfifine para o padrão?	Restore Portfifine to defaults?
+Todos os perfis, páginas e teclas serão apagados. A conexão do OBS, a rotação e o deck escolhido são mantidos. Uma cópia de segurança é salva na pasta do app.	All profiles, pages and keys will be deleted. The OBS connection, rotation and chosen deck are kept. A backup is saved in the app folder.
+Restaurar	Restore
+Cópia de segurança: {}	Backup: {}
+Configurações restauradas. Para voltar, use a cópia de segurança em Sistema → Aparelho	Settings restored. To go back, use the backup in System → Device
+Configurações restauradas	Settings restored
+Normal	Normal
+Para usar o deck de lado ou de cabeça para baixo; imagens e toques giram junto.	To use the deck on its side or upside down; images and presses turn with it.
+Nenhum evento ainda	No events yet
+Idioma	Language
+Automático segue o idioma do Windows. Os campos de busca e o menu da bandeja mudam ao reabrir o Portfifine.	Automatic follows the Windows language. Search boxes and the tray menu change when Portfifine is reopened.
+Desligar a tela após	Turn the screen off after
+Rotação do deck	Deck rotation
+Aparelho	Device
+Iniciar com o Windows	Start with Windows
+O deck funciona assim que o Windows liga. Também dá para mudar pelo menu do ícone da bandeja.	The deck works as soon as Windows starts. You can also change this from the tray icon menu.
+Ligado	On
+Não foi possível mudar o início com o Windows: {}	Could not change starting with Windows: {}
+Abre esta janela junto com o Windows.	Opens this window along with Windows.
+Começa minimizado, só com o ícone na bandeja.	Starts minimized, only the tray icon.
+Abrir o editor	Open the editor
+Fechar esta janela não para o deck: ele continua funcionando pelo ícone da bandeja, usando pouca memória.	Closing this window does not stop the deck: it keeps working from the tray icon, using little memory.
+Dados	Data
+Sobre	About
+Portfifine {}	Portfifine {}
+Abrir registros	Open logs
+Arquivos de registro para diagnosticar problemas	Log files for troubleshooting
+Eventos	Events
+Limpar	Clear
+Sem ação	No action
+ · segurar: {}	 · hold: {}
+▶ Testar	▶ Test
+Executa a ação agora, como se a tecla fosse apertada	Runs the action now, as if the key were pressed
+Tira ação, imagem e texto (Del). Ctrl+Z desfaz.	Removes action, image and text (Del). Ctrl+Z undoes.
+Atalhos do teclado	Keyboard shortcuts
+Configurar	Configure
+As configurações da ação escolhida, ao apertar e ao segurar	Settings of the chosen action, on press and on hold
+Visual	Look
+Texto, imagem e cor da tecla	Text, image and color of the key
+Dentro de uma pasta, a tecla 1 é sempre "Voltar". Use as outras 14 teclas.	Inside a folder, key 1 is always "Back". Use the other 14 keys.
+AO SEGURAR	ON HOLD
+Opcional: manter a tecla pressionada por meio segundo faz uma segunda ação.	Optional: holding the key for half a second runs a second action.
++ Ação ao segurar	+ Hold action
+Auto	Auto
+Topo	Top
+Meio	Middle
+Base	Bottom
+Tamanho da letra: o maior que cabe na tecla	Text size: the largest that fits on the key
+Tamanho da letra: {} px numa tecla de 128 px	Text size: {} px on a 128 px key
+Automática (contrasta com o fundo)	Automatic (contrasts with the background)
+Branco	White
+Preto	Black
+Amarelo	Yellow
+Vermelho	Red
+Verde	Green
+Azul	Blue
+Com	With
+Contorno escuro atrás do texto: fica legível sobre qualquer imagem	Dark outline behind the text: readable over any picture
+Sem	Without
+Só a letra, sem contorno nem faixa escura	Just the letters, no outline or dark band
+Posição	Position
+Tamanho	Size
+Cor	Color
+Contorno	Outline
+Sem imagem · PNG, JPG, GIF ou SVG	No image · PNG, JPG, GIF or SVG
+Galeria	Gallery
+Escolher entre os pacotes de ícones	Choose from the icon packs
+Imagem	Image
+Cor de fundo	Background color
+GIFs animam no deck. Para uma imagem atrás de todas as teclas, use Editar página → Fundo da página.	GIFs animate on the deck. For a picture behind all keys, use Edit page → Page background.
+Escolha uma ação na lista à direita	Choose an action in the list on the right
+Arraste a ação até a tecla, ou clique nela com esta tecla selecionada. As configurações dela aparecem aqui.	Drag the action onto the key, or click it with this key selected. Its settings show up here.
+Escolha na lista à direita a ação ao segurar	Choose the hold action in the list on the right
+Clique numa ação da lista: ela roda quando você mantém esta tecla pressionada por meio segundo (ex.: tocar = Play/Pause, segurar = Próxima música).	Click an action in the list: it runs when you hold this key for half a second (e.g. press = Play/Pause, hold = Next song).
+Já usava o app da Fifine? Em Perfil → Importar da Fifine, suas teclas vêm prontas.	Used the Fifine app before? In Profile → Import from Fifine, your keys come ready.
+AO APERTAR	ON PRESS
+AO SEGURAR (MEIO SEGUNDO)	ON HOLD (HALF A SECOND)
+Escolher outra ação na lista (Ctrl+F)	Choose another action in the list (Ctrl+F)
+Trocar ação	Change action
+Tirar ação	Remove action
+Executa todos os passos em ordem, com as esperas.	Runs all steps in order, with the waits.
+Cada toque executa uma das ações, sorteada. Esperas são ignoradas.	Each press runs one of the actions, picked at random. Waits are ignored.
+Cada toque executa a próxima ação; depois da última, volta à primeira. A tecla mostra a próxima.	Each press runs the next action; after the last one, it goes back to the first. The key shows the next one.
+A tecla mostra uma ação por vez e troca sozinha; o toque executa a que aparece.	The key shows one action at a time and changes by itself; a press runs the one shown.
+Trocar a cada	Change every
+1º toque	1st press
+2º toque	2nd press
+Aparência no 2º estado	Look in the 2nd state
+Trocar imagem	Change image
+Imagem…	Image…
+Abrir pasta	Open folder
+Clique duas vezes na tecla para entrar. Dentro, a tecla 1 vira Voltar.	Double-click the key to enter. Inside, key 1 becomes Back.
+Esta ação não tem nada para configurar. Para outra, escolha na lista à direita.	This action has nothing to configure. For another one, choose it in the list on the right.
+Leva para o perfil	Goes to the profile
+Leva para a página	Goes to the page
+Escolha para qual perfil esta tecla leva.	Choose which profile this key goes to.
+Crie outro perfil (o + no topo) para esta tecla levar até ele.	Create another profile (the + at the top) for this key to go to it.
+O OBS ainda não está ligado ao Portfifine: ative em Sistema → OBS Studio.	OBS is not linked to Portfifine yet: turn it on in System → OBS Studio.
+O OBS não está aberto agora; a tecla funciona assim que ele abrir.	OBS is not open right now; the key works as soon as it opens.
+Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).	Uses the Windows default devices. The key shows the current state, even when it changes elsewhere (Discord, keyboard…).
+O próximo toque em qualquer tecla só acende o deck de novo.	The next press on any key only turns the deck back on.
+Atalho válido	Valid shortcut
+● Aperte as teclas… (Esc cancela)	● Press the keys… (Esc cancels)
+● Gravar	● Record
+Procurar…	Browse…
+Argumentos só valem para programas (.exe). Ex.: chrome.exe com --incognito abre uma janela anônima.	Arguments only apply to programs (.exe). E.g. chrome.exe with --incognito opens a private window.
+Apertar Enter no final	Press Enter at the end
+Digita na janela que estiver em foco. Com Enter, serve para mandar mensagens no chat, buscas e comandos.	Types into the focused window. With Enter, it sends chat messages, searches and commands.
+Quanto muda a cada toque	How much each press changes
+Deixar o volume em	Set the volume to
+Usa a saída de som padrão do Windows. A tecla mostra o volume atual.	Uses the Windows default sound output. The key shows the current volume.
+Volume	Volume
+WAV, MP3, OGG ou FLAC. Vários sons podem tocar juntos; use "Parar sons" para cortar.	WAV, MP3, OGG or FLAC. Several sounds can play together; use "Stop sounds" to cut them.
+Para todos os sons iniciados por "Tocar som".	Stops every sound started by "Play sound".
+Som ao zerar	Sound at zero
+Nenhum	None
+Trocar…	Change…
+Escolher…	Choose…
+Usar som	Use sound
+Tempo em minutos:segundos (5:00) ou horas (1:30:00). Tocar inicia e pausa; depois de zerar, tocar reinicia. A tecla mostra o tempo restante.	Time in minutes:seconds (5:00) or hours (1:30:00). A press starts and pauses; after it reaches zero, a press restarts it. The key shows the time left.
+Apaga a tela de todas as teclas. O próximo toque em qualquer tecla só acende o deck de novo.	Turns off the screen of every key. The next press on any key only turns the deck back on.
+O nome do programa, como aparece no Gerenciador de Tarefas → Detalhes (ex.: chrome.exe). Ele recebe o pedido de fechar, como no X da janela, e pode perguntar se quer salvar.	The program name, as shown in Task Manager → Details (e.g. chrome.exe). It is asked to close, like the window's X, and may ask whether to save.
+Posição em pixels a partir do canto superior esquerdo da tela principal.	Position in pixels from the top-left corner of the main screen.
+Plugin não instalado	Plugin not installed
+Configurar…	Configure…
+Este plugin não tem página de configuração.	This plugin has no settings page.
+Aumentar	Raise
+Diminuir	Lower
+Valor exato	Exact value
+Deixar o brilho em	Set the brightness to
+O OBS não está conectado: abra o OBS para escolher da lista (ou digite o nome).	OBS is not connected: open OBS to choose from the list (or type the name).
+Conecte o OBS na aba Sistema para escolher da lista.	Connect OBS in the System tab to choose from the list.
+Atual: {} / {}	Current: {} / {}
+ (oculta)	 (hidden)
+ (mudo)	 (muted)
+Nenhum passo ainda. Adicione abaixo.	No steps yet. Add one below.
++ {}	+ {}
+há {} min	{} min ago
+há {} h	{} h ago
+há {} dias	{} days ago
+1 tecla configurada	1 key set up
+Escolher a tecla	Choose the key
+Abrir a pasta	Open the folder
+Sair da pasta	Leave the folder
+PgUp / PgDn	PgUp / PgDn
+Página anterior / próxima	Previous / next page
+Menu da tecla	Key menu
+Editar	Edit
+Ctrl+C / Ctrl+V	Ctrl+C / Ctrl+V
+Copiar e colar a tecla	Copy and paste the key
+Limpar a tecla	Clear the key
+Arrastar	Drag
+Mover ou trocar teclas	Move or swap keys
+Painel	Panel
+Buscar uma ação	Search an action
+Ctrl+1 … Ctrl+5	Ctrl+1 … Ctrl+5
+Ações, Ícones, Plugins, Perfil, Sistema	Actions, Icons, Plugins, Profile, System
+Grafite	Graphite
+Laranja	Orange
+Azul-petróleo	Teal
+Roxo	Purple
+Rosa	Pink
+Nunca	Never
+1 min	1 min
+5 min	5 min
+10 min	10 min
+30 min	30 min
+Nenhum destino definido para abrir	No target set to open
+Nenhum arquivo de som escolhido	No sound file chosen
+O Windows bloqueou o envio de teclas (janela de administrador em foco?)	Windows blocked sending keys (an administrator window in focus?)
+Nenhum texto definido	No text set
+Não foi possível mover o cursor	Could not move the cursor
+Não foi possível bloquear o PC	Could not lock the PC
+O Windows não permitiu suspender o PC	Windows did not allow the PC to sleep
+Não foi possível abrir "{}"	Could not open "{}"
+Nenhum programa escolhido para fechar	No program chosen to close
+Nenhum microfone padrão encontrado ({})	No default microphone found ({})
+Não foi possível controlar o som do Windows ({})	Could not control the Windows sound ({})
+Não foi possível remover o plugin: {}	Could not remove the plugin: {}
+O plugin "{}" não está rodando	The plugin "{}" is not running
+Ative o OBS na aba Sistema do Portfifine	Turn on OBS in Portfifine's System tab
+O OBS não está conectado	OBS is not connected
+Endereço inválido: {}	Invalid address: {}
+Endereço inválido	Invalid address
+OBS não encontrado — ele está aberto com o servidor WebSocket ligado?	OBS not found — is it open with the WebSocket server on?
+Falha no WebSocket: {}	WebSocket failure: {}
+O OBS não respondeu: {}	OBS did not answer: {}
+Resposta inesperada do OBS	Unexpected answer from OBS
+O OBS pede senha: preencha a senha do servidor WebSocket	OBS asks for a password: fill in the WebSocket server password
+Senha do OBS incorreta	Wrong OBS password
+O OBS recusou a conexão: {}	OBS refused the connection: {}
+o OBS recusou o comando	OBS refused the command
+O OBS demorou para responder	OBS took too long to answer
+O OBS foi fechado	OBS was closed
+Fonte "{}" não encontrada na cena "{}"	Source "{}" not found in scene "{}"
+OBS: {}	OBS: {}
+Conexão com o OBS perdida: {}	Connection to OBS lost: {}
+Não foi possível salvar: {}	Could not save: {}
+O app da Fifine (fifine Control Deck) abriu.\n\nOs dois controlando o D6 ao mesmo tempo fazem as teclas piscarem e trocarem de imagem.\n\nFechar o app da Fifine agora?	The Fifine app (fifine Control Deck) opened.\n\nBoth controlling the D6 at the same time make the keys flicker and swap images.\n\nClose the Fifine app now?
+Sem saída de áudio: {}	No audio output: {}
+Não foi possível abrir "{}": {}	Could not open "{}": {}
+Formato não suportado em "{}": {}	Unsupported format in "{}": {}
+Falha ao carregar {}: {}	Failed to load {}: {}
+spotifyctl_new() falhou	spotifyctl_new() failed
+O Spotify não está aberto	Spotify is not open
+Comece a tocar algo no Spotify para ajustar o volume	Start playing something in Spotify to change the volume
+O Spotify não respondeu ao comando "{}"	Spotify did not answer the "{}" command
+Abrir Portfifine	Open Portfifine
+Sair (o deck para)	Quit (the deck stops)
+Portfifine — deck ativo (clique para editar)	Portfifine — deck active (click to edit)
+Rodando	Running
+Iniciando…	Starting…
+Desativado	Disabled
+Parado	Stopped
+Não suportado (sem programa para Windows neste plugin)	Not supported (this plugin has no Windows program)
+Precisa do Node.js instalado	Needs Node.js installed
+Parou várias vezes — desative e ative para tentar de novo	Stopped several times — turn it off and on to try again
+{} teclas configuradas	{} keys set up
+{} ações	{} actions
+{} perfis importados	{} profiles imported
+{} páginas	{} pages
+Automático segue o idioma do Windows. O menu do ícone da bandeja muda ao reabrir o Portfifine.	Automatic follows the Windows language. The tray icon menu changes when Portfifine is reopened.
+Minimizar	Minimize
+Maximizar	Maximize
+Fechar (o deck continua funcionando)	Close (the deck keeps working)

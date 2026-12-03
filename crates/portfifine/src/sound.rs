@@ -1,5 +1,6 @@
 //! Soundboard: plays audio files without blocking anything else. The output device is opened
 //! on first use, so idle Portfifine keeps no audio stream open.
+use deckcore::i18n::trf;
 
 use std::fs::File;
 use std::sync::mpsc::{self, Sender};
@@ -41,14 +42,14 @@ impl Soundboard {
                                         sink = Some(s);
                                     }
                                     Err(e) => {
-                                        report(format!("Sem saída de áudio: {e}"));
+                                        report(trf("Sem saída de áudio: {}", &[&e]));
                                         continue;
                                     }
                                 }
                             }
                             let decoded = File::open(&path)
-                                .map_err(|e| format!("Não foi possível abrir \"{path}\": {e}"))
-                                .and_then(|f| Decoder::try_from(f).map_err(|e| format!("Formato não suportado em \"{path}\": {e}")));
+                                .map_err(|e| trf("Não foi possível abrir \"{}\": {}", &[&path, &e]))
+                                .and_then(|f| Decoder::try_from(f).map_err(|e| trf("Formato não suportado em \"{}\": {}", &[&path, &e])));
                             match decoded {
                                 Ok(source) => {
                                     let player = Player::connect_new(sink.as_ref().unwrap().mixer());

@@ -1,5 +1,6 @@
 //! Parses hotkey text such as `ctrl+shift+m` into Windows virtual-key codes.
 //! Pure data (no OS calls), so the editor can validate what the user types.
+use crate::i18n::trf;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,11 +69,11 @@ fn key_by_name(name: &str) -> Option<VKey> {
 pub fn parse_hotkey(text: &str) -> Result<Vec<VKey>, String> {
     let parts: Vec<&str> = text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
     if parts.is_empty() {
-        return Err("Digite um atalho, por exemplo ctrl+shift+m".into());
+        return Err(crate::i18n::tr("Digite um atalho, por exemplo ctrl+shift+m").into());
     }
     parts
         .iter()
-        .map(|p| key_by_name(p).ok_or_else(|| format!("Tecla desconhecida: \"{p}\"")))
+        .map(|p| key_by_name(p).ok_or_else(|| trf("Tecla desconhecida: \"{}\"", &[&p])))
         .collect()
 }
 

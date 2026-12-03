@@ -1,6 +1,7 @@
 //! OBS Studio client (obs-websocket v5, built into OBS 28+). Runs on its own thread: connects
 //! and authenticates, mirrors the live state (recording, streaming, scenes, sources, audio)
 //! for the keys, and executes key commands. Reconnects every few seconds if OBS goes away.
+use deckcore::i18n::{tr, trf};
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -72,7 +73,7 @@ fn run(rx: Receiver<Msg>, on_status: impl Fn(ObsStatus)) {
             publish(ObsStatus::default(), &mut last_sent);
             match rx.recv() {
                 Ok(Msg::Config(s)) => settings = s,
-                Ok(Msg::Command(_, report)) => report("Ative o OBS na aba Sistema do Portfifine".into()),
+                Ok(Msg::Command(_, report)) => report(tr("Ative o OBS na aba Sistema do Portfifine").into()),
                 Err(_) => return,
             }
             continue;
@@ -101,7 +102,7 @@ fn run(rx: Receiver<Msg>, on_status: impl Fn(ObsStatus)) {
                             settings = s;
                             break;
                         }
-                        Ok(Msg::Command(_, report)) => report("O OBS não está conectado".into()),
+                        Ok(Msg::Command(_, report)) => report(tr("O OBS não está conectado").into()),
                         Err(RecvTimeoutError::Timeout) => break,
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
@@ -127,25 +128,25 @@ impl Session {
     fn connect(settings: &ObsSettings) -> Result<Self, String> {
         let addr = (settings.host.as_str(), settings.port)
             .to_socket_addrs()
-            .map_err(|e| format!("Endereço inválido: {e}"))?
+            .map_err(|e| trf("Endereço inválido: {}", &[&e]))?
             .next()
-            .ok_or("Endereço inválido")?;
+            .ok_or(tr("Endereço inválido"))?;
         let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))
-            .map_err(|_| "OBS não encontrado — ele está aberto com o servidor WebSocket ligado?".to_string())?;
+            .map_err(|_| tr("OBS não encontrado — ele está aberto com o servidor WebSocket ligado?").to_string())?;
         stream.set_read_timeout(Some(REQUEST_TIMEOUT)).map_err(|e| e.to_string())?;
         let url = format!("ws://{}:{}", settings.host, settings.port);
-        let (ws, _) = tungstenite::client(url.as_str(), stream).map_err(|e| format!("Falha no WebSocket: {e}"))?;
+        let (ws, _) = tungstenite::client(url.as_str(), stream).map_err(|e| trf("Falha no WebSocket: {}", &[&e]))?;
         let mut s = Self { ws, next_id: 0, status: ObsStatus::default() };
 
         // Hello (op 0) → Identify (op 1) → Identified (op 2).
-        let hello = s.read_json().map_err(|e| format!("O OBS não respondeu: {e}"))?;
+        let hello = s.read_json().map_err(|e| trf("O OBS não respondeu: {}", &[&e]))?;
         if hello["op"] != 0 {
-            return Err("Resposta inesperada do OBS".into());
+            return Err(tr("Resposta inesperada do OBS").into());
         }
         let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": EVENTS_ALL });
         if let Some(auth) = hello["d"]["authentication"].as_object() {
             if settings.password.is_empty() {
-                return Err("O OBS pede senha: preencha a senha do servidor WebSocket".into());
+                return Err(tr("O OBS pede senha: preencha a senha do servidor WebSocket").into());
             }
             let salt = auth.get("salt").and_then(Value::as_str).unwrap_or_default();
             let challenge = auth.get("challenge").and_then(Value::as_str).unwrap_or_default();
@@ -154,11 +155,11 @@ impl Session {
         s.send_json(&json!({ "op": 1, "d": identify }))?;
         match s.read_json() {
             Ok(v) if v["op"] == 2 => {}
-            Ok(_) => return Err("Resposta inesperada do OBS".into()),
+            Ok(_) => return Err(tr("Resposta inesperada do OBS").into()),
             Err(e) if e.contains("4009") || e.to_lowercase().contains("authentication") => {
-                return Err("Senha do OBS incorreta".into())
+                return Err(tr("Senha do OBS incorreta").into())
             }
-            Err(e) => return Err(format!("O OBS recusou a conexão: {e}")),
+            Err(e) => return Err(trf("O OBS recusou a conexão: {}", &[&e])),
         }
 
         s.status.connected = true;
@@ -204,7 +205,7 @@ impl Session {
                     return if status["result"] == true {
                         Ok(msg["d"]["responseData"].clone())
                     } else {
-                        Err(status["comment"].as_str().unwrap_or("o OBS recusou o comando").to_string())
+                        Err(status["comment"].as_str().unwrap_or(tr("o OBS recusou o comando")).to_string())
                     };
                 }
                 Some(5) => {
@@ -213,7 +214,7 @@ impl Session {
                 _ => {}
             }
         }
-        Err("O OBS demorou para responder".into())
+        Err(tr("O OBS demorou para responder").into())
     }
 
     fn output_active(&mut self, kind: &str) -> bool {
@@ -301,7 +302,7 @@ impl Session {
             }
             "SceneCreated" | "SceneRemoved" | "SceneNameChanged" | "SceneListChanged" | "SceneItemCreated"
             | "SceneItemRemoved" | "InputCreated" | "InputRemoved" | "InputNameChanged" => {} // lists re-read by the caller
-            "ExitStarted" => return Err("O OBS foi fechado".into()),
+            "ExitStarted" => return Err(tr("O OBS foi fechado").into()),
             _ => return Ok(false),
         }
         Ok(true)
@@ -333,7 +334,7 @@ impl Session {
                 let item = st
                     .item(scene, source)
                     .cloned()
-                    .ok_or_else(|| format!("Fonte \"{source}\" não encontrada na cena \"{scene}\""))?;
+                    .ok_or_else(|| trf("Fonte \"{}\" não encontrada na cena \"{}\"", &[&source, &scene]))?;
                 self.request(
                     "SetSceneItemEnabled",
                     json!({ "sceneName": scene, "sceneItemId": item.id, "sceneItemEnabled": !item.enabled }),
@@ -358,7 +359,7 @@ impl Session {
                             if !self.status.connected {
                                 return Ended::Lost(e);
                             }
-                            report(format!("OBS: {e}"));
+                            report(trf("OBS: {}", &[&e]));
                         }
                         publish(self.status.clone());
                     }
@@ -391,7 +392,7 @@ impl Session {
                 },
                 Ok(_) => {}
                 Err(e) if is_timeout(&e) => {}
-                Err(e) => return Ended::Lost(format!("Conexão com o OBS perdida: {e}")),
+                Err(e) => return Ended::Lost(trf("Conexão com o OBS perdida: {}", &[&e])),
             }
         }
     }

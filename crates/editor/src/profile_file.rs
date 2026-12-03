@@ -1,5 +1,6 @@
 //! `.portfifine` files: one profile plus every image, GIF and sound it uses, in a zip, so it
 //! can be backed up or moved to another PC.
+use deckcore::i18n::{tr, trf};
 
 use std::collections::HashMap;
 use std::fs;
@@ -33,14 +34,14 @@ pub fn export(profile: &Profile, dest: &Path) -> Result<usize, String> {
         *path = entry;
     });
 
-    let file = fs::File::create(dest).map_err(|e| format!("não foi possível criar o arquivo: {e}"))?;
+    let file = fs::File::create(dest).map_err(|e| trf("não foi possível criar o arquivo: {}", &[&e]))?;
     let mut zip = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default();
     let json = serde_json::to_vec_pretty(&profile).map_err(|e| e.to_string())?;
     zip.start_file(PROFILE_ENTRY, opts).map_err(|e| e.to_string())?;
     zip.write_all(&json).map_err(|e| e.to_string())?;
     for (entry, src) in &sources {
-        let bytes = fs::read(src).map_err(|e| format!("não foi possível ler {}: {e}", src.display()))?;
+        let bytes = fs::read(src).map_err(|e| trf("não foi possível ler {}: {}", &[&(src.display()), &e]))?;
         zip.start_file(entry.as_str(), opts).map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
     }
@@ -51,21 +52,21 @@ pub fn export(profile: &Profile, dest: &Path) -> Result<usize, String> {
 /// Reads a `.portfifine` file, extracting its files under `files_root`, and returns the profile
 /// with paths pointing at the extracted copies.
 pub fn import(file: &Path, files_root: &Path) -> Result<Profile, String> {
-    let reader = fs::File::open(file).map_err(|e| format!("não foi possível abrir o arquivo: {e}"))?;
-    let mut zip = zip::ZipArchive::new(reader).map_err(|_| "o arquivo não é um perfil do Portfifine".to_string())?;
+    let reader = fs::File::open(file).map_err(|e| trf("não foi possível abrir o arquivo: {}", &[&e]))?;
+    let mut zip = zip::ZipArchive::new(reader).map_err(|_| deckcore::i18n::tr("o arquivo não é um perfil do Portfifine").to_string())?;
     let mut json = String::new();
     zip.by_name(PROFILE_ENTRY)
-        .map_err(|_| "o arquivo não é um perfil do Portfifine".to_string())?
+        .map_err(|_| deckcore::i18n::tr("o arquivo não é um perfil do Portfifine").to_string())?
         .read_to_string(&mut json)
         .map_err(|e| e.to_string())?;
-    let mut profile: Profile = serde_json::from_str(&json).map_err(|e| format!("perfil inválido: {e}"))?;
+    let mut profile: Profile = serde_json::from_str(&json).map_err(|e| trf("perfil inválido: {}", &[&e]))?;
 
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let dir = files_root.join(format!("perfil-{stamp}"));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let Some(path) = entry.enclosed_name() else { return Err("o arquivo contém caminhos inválidos".into()) };
+        let Some(path) = entry.enclosed_name() else { return Err(tr("o arquivo contém caminhos inválidos").into()) };
         let Ok(rel) = path.strip_prefix(FILES_DIR.trim_end_matches('/')) else { continue };
         if entry.is_dir() || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             continue;

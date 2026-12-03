@@ -1,5 +1,6 @@
 //! Icon packs in the Elgato `.sdIconPack` format: finds installed packs (Portfifine, Fifine
 //! StreamDock and Elgato folders) and imports `.streamDeckIconPack` files.
+use deckcore::i18n::{tr, trf};
 
 use std::collections::HashSet;
 use std::fs;
@@ -93,6 +94,24 @@ pub fn query_words(text: &str) -> Vec<String> {
 pub struct Pack {
     pub name: String,
     pub icons: Vec<Icon>,
+    /// The pack's folder.
+    pub dir: PathBuf,
+}
+
+impl Pack {
+    /// Packs in Portfifine's own folder (from the store or a file) can be removed here; packs
+    /// that belong to the Fifine or Elgato apps are left to them.
+    pub fn removable(&self) -> bool {
+        own_dir().is_some_and(|own| self.dir.parent() == Some(own.as_path()))
+    }
+}
+
+/// Deletes a pack installed by Portfifine.
+pub fn remove(pack: &Pack) -> Result<(), String> {
+    if !pack.removable() {
+        return Err(tr("este pacote é de outro app").into());
+    }
+    fs::remove_dir_all(&pack.dir).map_err(|e| e.to_string())
 }
 
 #[derive(Deserialize)]
@@ -162,7 +181,7 @@ fn load_pack(dir: &Path) -> Option<Pack> {
             })
         })
         .collect();
-    Some(Pack { name: manifest.name, icons })
+    Some(Pack { name: manifest.name, icons, dir: dir.to_path_buf() })
 }
 
 /// All installed packs; a pack present in several places is listed once (Portfifine first).
@@ -189,19 +208,19 @@ pub fn scan() -> Vec<Pack> {
 /// Extracts a `.streamDeckIconPack` (a zip with one `*.sdIconPack` folder) into Portfifine's
 /// icon folder. Returns the pack name.
 pub fn import(file: &Path) -> Result<String, String> {
-    let dest = own_dir().ok_or("APPDATA não definido")?;
+    let dest = own_dir().ok_or(tr("APPDATA não definido"))?;
     import_into(file, &dest)
 }
 
 fn import_into(file: &Path, dest: &Path) -> Result<String, String> {
-    let reader = fs::File::open(file).map_err(|e| format!("não foi possível abrir o arquivo: {e}"))?;
-    let mut zip = zip::ZipArchive::new(reader).map_err(|_| "o arquivo não é um pacote de ícones válido".to_string())?;
+    let reader = fs::File::open(file).map_err(|e| trf("não foi possível abrir o arquivo: {}", &[&e]))?;
+    let mut zip = zip::ZipArchive::new(reader).map_err(|_| deckcore::i18n::tr("o arquivo não é um pacote de ícones válido").to_string())?;
 
     // Find the single top-level *.sdIconPack folder.
     let mut top: Option<String> = None;
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let Some(path) = entry.enclosed_name() else { return Err("o pacote contém caminhos inválidos".into()) };
+        let Some(path) = entry.enclosed_name() else { return Err(tr("o pacote contém caminhos inválidos").into()) };
         if let Some(Component::Normal(first)) = path.components().next() {
             let first = first.to_string_lossy().to_string();
             if first.to_lowercase().ends_with(".sdiconpack") {
@@ -209,7 +228,7 @@ fn import_into(file: &Path, dest: &Path) -> Result<String, String> {
             }
         }
     }
-    let top = top.ok_or("o arquivo não contém uma pasta .sdIconPack")?;
+    let top = top.ok_or(tr("o arquivo não contém uma pasta .sdIconPack"))?;
     let target = dest.join(&top);
     let staging = dest.join(format!("{top}.importing"));
     let _ = fs::remove_dir_all(&staging);
@@ -234,11 +253,11 @@ fn import_into(file: &Path, dest: &Path) -> Result<String, String> {
     })();
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging);
-        return Err(format!("falha ao extrair: {e}"));
+        return Err(trf("falha ao extrair: {}", &[&e]));
     }
     let Some(pack) = load_pack(&staging) else {
         let _ = fs::remove_dir_all(&staging);
-        return Err("o pacote não tem manifest.json válido".into());
+        return Err(tr("o pacote não tem manifest.json válido").into());
     };
     let _ = fs::remove_dir_all(&target);
     fs::rename(&staging, &target).map_err(|e| e.to_string())?;

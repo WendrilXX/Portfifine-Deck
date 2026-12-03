@@ -31,10 +31,12 @@ fn debug() -> bool {
 
 fn main() {
     winsys::log::init("editor");
+    deckcore::i18n::set_system(&winsys::ui_language());
     let focus_requests = match winsys::claim_instance("Editor") {
         winsys::Instance::Primary(rx) => rx,
         winsys::Instance::Secondary => {
-            eprintln!("Portfifine: o editor já está aberto; trazendo a janela para frente.");
+            // Logged so an editor that "closes by itself" can be told apart from a crash.
+            winsys::log::info("another editor is already open; asked it to show its window");
             return;
         }
     };
@@ -55,7 +57,9 @@ fn main() {
             .open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    titlebar: Some(TitlebarOptions { title: Some("Portfifine".into()), ..Default::default() }),
+                    titlebar: Some(TitlebarOptions { title: Some("Portfifine".into()), appears_transparent: true, ..Default::default() }),
+                    // Below this the deck, the inspector and the side panel no longer fit side by side.
+                    window_min_size: Some(size(px(1120.), px(760.))),
                     ..Default::default()
                 },
                 |window, cx| {
@@ -127,6 +131,7 @@ fn main() {
         // Closing the window ends the editor process (the core keeps the deck running).
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
+                winsys::log::info("editor window closed");
                 cx.quit();
             }
         })

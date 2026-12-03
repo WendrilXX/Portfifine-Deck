@@ -15,7 +15,6 @@ pub const ACCENT_BG: u32 = 0x1d2b4f;
 pub const OK: u32 = 0x3ecf8e;
 pub const WARN: u32 = 0xf2a33a;
 pub const ERROR: u32 = 0xf06060;
-pub const SPOTIFY: u32 = 0x1db954;
 /// Folders on the canvas and their breadcrumb.
 pub const FOLDER: u32 = 0xf2c14e;
 /// Secondary text drawn on top of a key.
@@ -174,4 +173,25 @@ pub fn status(color: u32, text: impl Into<SharedString>) -> Div {
         .text_color(rgb(color))
         .child(div().size_1p5().flex_none().rounded_full().bg(rgb(color)))
         .child(text.into())
+}
+
+/// Container for a segmented control: `seg_group().child(seg(..)).child(seg(..))`.
+pub fn seg_group() -> Div {
+    div().flex().gap_0p5().p_0p5().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(BORDER))
+}
+
+/// One option of a segmented control.
+pub fn seg(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2p5()
+        .py_1()
+        .rounded_md()
+        .text_xs()
+        .bg(rgb(if active { SURFACE_HI } else { BG }))
+        .text_color(rgb(if active { TEXT } else { MUTED }))
+        .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+        .cursor_pointer()
+        .hover(|s| s.text_color(rgb(TEXT)))
+        .child(label.into())
 }

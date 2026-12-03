@@ -2,36 +2,33 @@
 //! manifests: names (translated when the plugin ships pt/en files), actions, images, the
 //! settings page and how to run them.
 
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use deckcore::{PluginActionInfo, PluginInfo, PluginKind, PluginSource};
+use deckcore::{PluginActionInfo, PluginInfo, PluginKind};
 use serde_json::Value;
 
-/// Plugin folders, Portfifine's own first (it wins when a plugin is in several places).
-pub fn roots() -> Vec<(PathBuf, PluginSource)> {
-    let mut roots = Vec::new();
-    if let Some(dir) = winsys::app_dir() {
-        roots.push((dir.join("plugins"), PluginSource::Portfifine));
-    }
-    if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        roots.push((appdata.join("HotSpot").join("StreamDock").join("plugins"), PluginSource::Fifine));
-        roots.push((appdata.join("Elgato").join("StreamDeck").join("Plugins"), PluginSource::Elgato));
-    }
-    roots
+/// Portfifine's plugin folder. Only plugins installed by Portfifine (from the store or a
+/// file) are used; the Fifine and Elgato apps' folders are left alone.
+fn root() -> Option<PathBuf> {
+    winsys::app_dir().map(|d| d.join("plugins"))
+}
+
+/// Whether `dir` is a plugin folder inside Portfifine's own plugin folder (safe to delete).
+pub fn is_own(dir: &Path) -> bool {
+    root().is_some_and(|r| dir.parent() == Some(r.as_path()) && is_plugin_dir(dir))
 }
 
 pub fn scan() -> Vec<PluginInfo> {
     let mut list: Vec<PluginInfo> = Vec::new();
-    for (root, source) in roots() {
-        let Ok(entries) = fs::read_dir(&root) else { continue };
-        let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_plugin_dir(p)).collect();
-        dirs.sort();
-        for dir in dirs {
-            if let Some(info) = load(&dir, source) {
-                if !list.iter().any(|p| p.uuid.eq_ignore_ascii_case(&info.uuid)) {
-                    list.push(info);
-                }
+    let Some(Ok(entries)) = root().map(fs::read_dir) else { return list };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_plugin_dir(p)).collect();
+    dirs.sort();
+    for dir in dirs {
+        if let Some(info) = load(&dir) {
+            if !list.iter().any(|p| p.uuid.eq_ignore_ascii_case(&info.uuid)) {
+                list.push(info);
             }
         }
     }
@@ -78,7 +75,8 @@ fn code_path(dir: &Path, manifest: &Value) -> (PluginKind, Option<PathBuf>) {
         return (if path.is_file() { PluginKind::Node } else { PluginKind::Unsupported }, Some(path));
     }
     if lower.ends_with(".html") || lower.ends_with(".htm") {
-        return (PluginKind::Unsupported, Some(path));
+        let runnable = path.is_file() && winsys::sibling_exe(INSPECTOR_EXE).is_some();
+        return (if runnable { PluginKind::Html } else { PluginKind::Unsupported }, Some(path));
     }
     if path.is_file() && lower.ends_with(".exe") {
         return (PluginKind::Native, Some(path));
@@ -91,7 +89,7 @@ fn code_path(dir: &Path, manifest: &Value) -> (PluginKind, Option<PathBuf>) {
     (PluginKind::Unsupported, Some(path))
 }
 
-pub fn load(dir: &Path, source: PluginSource) -> Option<PluginInfo> {
+pub fn load(dir: &Path) -> Option<PluginInfo> {
     let manifest = read_json(&dir.join("manifest.json"))?;
     let folder = dir.file_name()?.to_string_lossy().to_string();
     let uuid = manifest["UUID"]
@@ -150,7 +148,6 @@ pub fn load(dir: &Path, source: PluginSource) -> Option<PluginInfo> {
         icon: manifest["Icon"].as_str().and_then(|r| image_path(dir, r)),
         dir: dir.to_string_lossy().into_owned(),
         kind,
-        source,
         actions,
         status: String::new(),
         enabled: true,
@@ -158,12 +155,17 @@ pub fn load(dir: &Path, source: PluginSource) -> Option<PluginInfo> {
 }
 
 /// How to start the plugin: program and leading arguments (the host adds the SDK arguments).
+/// Runs HTML plugins (and shows settings pages).
+const INSPECTOR_EXE: &str = "portfifine-inspector.exe";
+
 pub fn command(info: &PluginInfo) -> Option<(PathBuf, Vec<String>)> {
     let dir = Path::new(&info.dir);
     let manifest = read_json(&dir.join("manifest.json"))?;
     match code_path(dir, &manifest) {
         (PluginKind::Native, Some(exe)) => Some((exe, Vec::new())),
         (PluginKind::Node, Some(script)) => Some((node_exe()?, vec![script.to_string_lossy().into_owned()])),
+        // The page runs in a hidden WebView2 window; the host adds the usual SDK arguments.
+        (PluginKind::Html, Some(page)) => Some((winsys::sibling_exe(INSPECTOR_EXE)?, vec!["--plugin".into(), "--html".into(), page.to_string_lossy().into_owned()])),
         _ => None,
     }
 }
@@ -208,7 +210,7 @@ mod tests {
         fs::write(dir.join("pi").join("a1.html"), b"<html>").unwrap();
         fs::write(dir.join("en.json"), r#"{"Name":"Volume","com.demo.vol.a1":{"Name":"App volume","Tooltip":"Per app"}}"#).unwrap();
 
-        let p = load(&dir, PluginSource::Fifine).unwrap();
+        let p = load(&dir).unwrap();
         assert_eq!(p.uuid, "com.demo.vol");
         assert_eq!(p.name, "Volume", "translated name");
         assert_eq!(p.kind, PluginKind::Native);
@@ -227,19 +229,19 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         plugin(&dir, r#"{"Name":"VSC","CodePath":"com.demo.vsc","Actions":[]}"#);
         fs::write(dir.join("com.demo.vsc.exe"), b"MZ").unwrap();
-        let p = load(&dir, PluginSource::Fifine).unwrap();
+        let p = load(&dir).unwrap();
         assert_eq!(p.kind, PluginKind::Native);
         assert!(command(&p).unwrap().0.ends_with("com.demo.vsc.exe"));
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn html_only_plugins_are_marked_unsupported() {
+    fn html_plugins_need_the_inspector_next_to_the_app() {
         let root = std::env::temp_dir().join(format!("pf-plugins-html-{}", std::process::id()));
         let dir = root.join("com.demo.web.sdPlugin");
         let _ = fs::remove_dir_all(&root);
         plugin(&dir, r#"{"Name":"Web","CodePath":"index.html","Actions":[]}"#);
-        assert_eq!(load(&dir, PluginSource::Elgato).unwrap().kind, PluginKind::Unsupported);
+        assert_eq!(load(&dir).unwrap().kind, PluginKind::Unsupported);
         let _ = fs::remove_dir_all(&root);
     }
 }

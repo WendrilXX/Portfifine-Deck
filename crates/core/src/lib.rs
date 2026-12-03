@@ -4,6 +4,7 @@
 pub mod action;
 pub mod engine;
 pub mod hotkey;
+pub mod i18n;
 pub mod ipc;
 pub mod layout;
 pub mod model;
@@ -14,7 +15,7 @@ pub use action::{Action, AudioCommand, MediaKey, MouseAction, MultiMode, Nav, Sp
 pub use engine::{AudioState, Background, Edit, Engine, FaceIcon, Input, KeyFace, Location, NowPlaying, Output, Snapshot, HOLD_MS};
 pub use model::{Appearance, Behavior, KeySlot, Library, Page, Profile, TitlePos};
 pub use obs::{ObsCommand, ObsInput, ObsItem, ObsSettings, ObsStatus};
-pub use plugin::{PluginActionInfo, PluginInfo, PluginKey, PluginKind, PluginSource, PluginUpdate};
+pub use plugin::{PluginActionInfo, PluginInfo, PluginKey, PluginKind, PluginUpdate};
 
 /// Keys on the fifine AmpliGame D6 (3 rows Ã— 5 columns).
 pub const KEY_COUNT: usize = 15;

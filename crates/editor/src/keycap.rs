@@ -87,7 +87,7 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
                 .right_0()
                 .px_1()
                 .py_0p5()
-                .bg(gpui::rgba(0x000000c0))
+                .when(!face.title_plain, |d| d.bg(gpui::rgba(0x000000c0)))
                 .text_xs()
                 .text_center()
                 .text_color(title_color)

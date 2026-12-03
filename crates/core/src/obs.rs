@@ -1,5 +1,6 @@
 //! OBS Studio (obs-websocket v5) types: the commands a key can send, the live state the keys
 //! show, and the connection settings. The client itself lives in the app.
+use crate::i18n::tr;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,19 +36,19 @@ impl ObsCommand {
 
     pub fn label(&self) -> String {
         match self {
-            ObsCommand::ToggleRecord => "Gravar".into(),
-            ObsCommand::ToggleRecordPause => "Pausar gravação".into(),
-            ObsCommand::ToggleStream => "Transmitir".into(),
-            ObsCommand::ToggleVirtualCam => "Câmera virtual".into(),
-            ObsCommand::ToggleReplayBuffer => "Replay buffer".into(),
-            ObsCommand::SaveReplay => "Salvar replay".into(),
-            ObsCommand::ToggleStudioMode => "Modo estúdio".into(),
-            ObsCommand::Screenshot => "Captura do OBS".into(),
-            ObsCommand::SetScene { scene } if scene.is_empty() => "Cena".into(),
+            ObsCommand::ToggleRecord => tr("Gravar").into(),
+            ObsCommand::ToggleRecordPause => tr("Pausar gravação").into(),
+            ObsCommand::ToggleStream => tr("Transmitir").into(),
+            ObsCommand::ToggleVirtualCam => tr("Câmera virtual").into(),
+            ObsCommand::ToggleReplayBuffer => tr("Replay buffer").into(),
+            ObsCommand::SaveReplay => tr("Salvar replay").into(),
+            ObsCommand::ToggleStudioMode => tr("Modo estúdio").into(),
+            ObsCommand::Screenshot => tr("Captura do OBS").into(),
+            ObsCommand::SetScene { scene } if scene.is_empty() => tr("Cena").into(),
             ObsCommand::SetScene { scene } => scene.clone(),
-            ObsCommand::ToggleSource { source, .. } if source.is_empty() => "Fonte".into(),
+            ObsCommand::ToggleSource { source, .. } if source.is_empty() => tr("Fonte").into(),
             ObsCommand::ToggleSource { source, .. } => source.clone(),
-            ObsCommand::ToggleMute { input } if input.is_empty() => "Áudio".into(),
+            ObsCommand::ToggleMute { input } if input.is_empty() => tr("Áudio").into(),
             ObsCommand::ToggleMute { input } => input.clone(),
         }
     }

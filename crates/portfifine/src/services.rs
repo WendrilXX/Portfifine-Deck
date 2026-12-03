@@ -1,5 +1,6 @@
 //! Background services wired around the engine: deck, executor, focus watcher and Spotify.
 //! Everything the editor needs to know goes out through the [`Hub`].
+use deckcore::i18n::{tr, trf};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -59,9 +60,12 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     let commands = {
         let (inputs, hub) = (in_tx.clone(), hub.clone());
         device::spawn(move |signal| match signal {
-            Signal::Connected { serial, devices } => {
+            Signal::Connected { serial, devices, firmware } => {
                 let _ = inputs.send(Input::DeviceReset);
-                hub.send(Event::Connected { serial, devices });
+                if let Some(f) = &firmware {
+                    winsys::log::info(format!("deck firmware {f}"));
+                }
+                hub.send(Event::Connected { serial, devices, firmware });
             }
             Signal::Unavailable { fifine } => {
                 hub.send(Event::Disconnected { fifine });
@@ -134,7 +138,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                             Output::Save(json) => {
                                 if let Err(e) = storage::save(&json) {
                                     winsys::log::warn(format!("could not save the library: {e}"));
-                                    hub.send(Event::Log { message: format!("Não foi possível salvar: {e}") });
+                                    hub.send(Event::Log { message: trf("Não foi possível salvar: {}", &[&e]) });
                                 }
                             }
                             Output::Changed => changed = true,
@@ -188,6 +192,19 @@ fn spawn_fifine_watcher(hub: Arc<Hub>, inputs: Sender<Input>) {
                 if last != Some(running) {
                     if running {
                         winsys::log::warn("fifine Control Deck is running and may drive the deck too");
+                        // "Detectar e avisar": ask to close it (can be turned off in Sistema).
+                        if winsys::fifine_prompt_enabled() {
+                            let _ = thread::Builder::new().name("fifine-prompt".into()).spawn(|| {
+                                let close = winsys::ask_yes_no(
+                                    "Portfifine",
+                                    tr("O app da Fifine (fifine Control Deck) abriu.\n\nOs dois controlando o D6 ao mesmo tempo fazem as teclas piscarem e trocarem de imagem.\n\nFechar o app da Fifine agora?"),
+                                );
+                                if close {
+                                    let n = winsys::process::terminate(winsys::process::FIFINE_EXE);
+                                    winsys::log::info(format!("closed {n} fifine Control Deck process(es) from the prompt"));
+                                }
+                            });
+                        }
                     } else if last.is_some() {
                         winsys::log::info("fifine Control Deck closed; repainting the deck");
                         if inputs.send(Input::DeviceReset).is_err() {

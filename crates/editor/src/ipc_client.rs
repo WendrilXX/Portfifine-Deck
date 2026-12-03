@@ -1,4 +1,5 @@
 //! Connects the editor to the background core, starting the core if it is not running.
+use deckcore::i18n::{tr, trf};
 
 use std::io::{BufReader, BufWriter};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -44,16 +45,16 @@ pub fn connect() -> Result<CoreLink, String> {
 }
 
 fn start_core() -> Result<(), String> {
-    let exe = winsys::sibling_exe(CORE_EXE).ok_or("caminho do app desconhecido")?;
+    let exe = winsys::sibling_exe(CORE_EXE).ok_or(tr("caminho do app desconhecido"))?;
     Command::new(&exe)
         .arg(winsys::BACKGROUND_FLAG)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("não foi possível iniciar {}: {e}", exe.display()))
+        .map_err(|e| trf("não foi possível iniciar {}: {}", &[&(exe.display()), &e]))
 }
 
 fn connect_once() -> Result<CoreLink, String> {
-    let dir = winsys::app_dir().ok_or("APPDATA não definido")?;
+    let dir = winsys::app_dir().ok_or(tr("APPDATA não definido"))?;
     let text = std::fs::read_to_string(dir.join("ipc.json")).map_err(|e| e.to_string())?;
     let endpoint: Endpoint = serde_json_from(&text)?;
 
@@ -69,7 +70,7 @@ fn connect_once() -> Result<CoreLink, String> {
     reader.get_ref().set_read_timeout(Some(Duration::from_secs(3))).map_err(|e| e.to_string())?;
     let snapshot = match read_message::<Event>(&mut reader).map_err(|e| e.to_string())? {
         Some(Event::Snapshot { snapshot }) => *snapshot,
-        _ => return Err("o núcleo não enviou o estado inicial".into()),
+        _ => return Err(tr("o núcleo não enviou o estado inicial").into()),
     };
     reader.get_ref().set_read_timeout(None).map_err(|e| e.to_string())?;
 

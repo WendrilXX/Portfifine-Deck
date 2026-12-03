@@ -1,5 +1,6 @@
 //! Leaf actions — the things a key can *do*. Executing them is platform work done by the app;
 //! this module only describes them.
+use crate::i18n::{tr, trf};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,15 +10,34 @@ pub enum Action {
     /// Keyboard shortcut such as `ctrl+shift+m`.
     Hotkey { keys: String },
     Media { key: MediaKey },
-    /// File, folder, program or URL.
-    Open { target: String },
-    /// Types the text into the focused window.
-    Text { text: String },
+    /// File, folder, program or URL, with optional command-line arguments for programs.
+    Open {
+        target: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        args: String,
+    },
+    /// Types the text into the focused window, optionally pressing Enter after it (chat
+    /// messages, search boxes, commands).
+    Text {
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        enter: bool,
+    },
     Spotify { command: SpotifyCommand },
-    /// Changes the deck brightness by `change` percentage points (handled by the engine).
-    Brightness { change: i8 },
-    /// Windows speaker volume and microphone.
-    Audio { command: AudioCommand },
+    /// Changes the deck brightness by `change` percentage points, or sets it to `level`
+    /// when given (handled by the engine).
+    Brightness {
+        change: i8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<u8>,
+    },
+    /// Windows speaker volume and microphone. `amount` is the step of Volume +/− or the
+    /// level of "Volume exato" (percent).
+    Audio {
+        command: AudioCommand,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        amount: Option<u8>,
+    },
     /// Plays a sound file (wav, mp3, ogg, flac) at `volume` percent.
     Sound { path: String, #[serde(default = "full_volume")] volume: u8 },
     /// Stops every sound started by `Sound`.
@@ -27,6 +47,18 @@ pub enum Action {
     Mouse { action: MouseAction },
     /// OBS Studio through obs-websocket.
     Obs { command: crate::obs::ObsCommand },
+    /// Counts down on the key. A press starts or pauses it; a press after it ends resets it
+    /// (handled by the engine).
+    Timer {
+        seconds: u32,
+        /// Sound played when it reaches zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sound: Option<String>,
+    },
+    /// Turns the deck screen off until the next key press (handled by the engine).
+    DeckSleep,
+    /// Closes a program by its file name (e.g. `chrome.exe`), like clicking its X.
+    CloseApp { exe: String },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -56,18 +88,25 @@ pub enum AudioCommand {
     VolumeDown,
     ToggleMute,
     ToggleMic,
+    /// Sets the speaker volume to the action's `amount`.
+    SetVolume,
 }
 
+/// Default step of Volume +/− and default level of "Volume exato", in percent.
+pub const VOLUME_STEP: u8 = 5;
+pub const VOLUME_LEVEL: u8 = 50;
+
 impl AudioCommand {
-    pub const ALL: [AudioCommand; 4] =
-        [AudioCommand::VolumeDown, AudioCommand::VolumeUp, AudioCommand::ToggleMute, AudioCommand::ToggleMic];
+    pub const ALL: [AudioCommand; 5] =
+        [AudioCommand::VolumeDown, AudioCommand::VolumeUp, AudioCommand::SetVolume, AudioCommand::ToggleMute, AudioCommand::ToggleMic];
 
     pub fn label(self) -> &'static str {
         match self {
-            AudioCommand::VolumeUp => "Volume +",
-            AudioCommand::VolumeDown => "Volume −",
-            AudioCommand::ToggleMute => "Mudo",
-            AudioCommand::ToggleMic => "Microfone",
+            AudioCommand::VolumeUp => tr("Volume +"),
+            AudioCommand::VolumeDown => tr("Volume −"),
+            AudioCommand::ToggleMute => tr("Mudo"),
+            AudioCommand::ToggleMic => tr("Microfone"),
+            AudioCommand::SetVolume => tr("Volume exato"),
         }
     }
 }
@@ -99,14 +138,14 @@ impl SystemCommand {
 
     pub fn label(self) -> &'static str {
         match self {
-            SystemCommand::ShowDesktop => "Área de trabalho",
-            SystemCommand::TaskManager => "Gerenciador de Tarefas",
-            SystemCommand::Explorer => "Explorador de Arquivos",
-            SystemCommand::Calculator => "Calculadora",
-            SystemCommand::Settings => "Configurações",
-            SystemCommand::Screenshot => "Captura de tela",
-            SystemCommand::Lock => "Bloquear o PC",
-            SystemCommand::Sleep => "Suspender o PC",
+            SystemCommand::ShowDesktop => tr("Área de trabalho"),
+            SystemCommand::TaskManager => tr("Gerenciador de Tarefas"),
+            SystemCommand::Explorer => tr("Explorador de Arquivos"),
+            SystemCommand::Calculator => tr("Calculadora"),
+            SystemCommand::Settings => tr("Configurações"),
+            SystemCommand::Screenshot => tr("Captura de tela"),
+            SystemCommand::Lock => tr("Bloquear o PC"),
+            SystemCommand::Sleep => tr("Suspender o PC"),
         }
     }
 }
@@ -137,13 +176,13 @@ impl MouseAction {
 
     pub fn label(self) -> &'static str {
         match self {
-            MouseAction::LeftClick => "Clique",
-            MouseAction::RightClick => "Clique direito",
-            MouseAction::MiddleClick => "Clique do meio",
-            MouseAction::DoubleClick => "Duplo clique",
-            MouseAction::ScrollUp => "Rolar para cima",
-            MouseAction::ScrollDown => "Rolar para baixo",
-            MouseAction::MoveTo { .. } => "Mover o cursor",
+            MouseAction::LeftClick => tr("Clique"),
+            MouseAction::RightClick => tr("Clique direito"),
+            MouseAction::MiddleClick => tr("Clique do meio"),
+            MouseAction::DoubleClick => tr("Duplo clique"),
+            MouseAction::ScrollUp => tr("Rolar para cima"),
+            MouseAction::ScrollDown => tr("Rolar para baixo"),
+            MouseAction::MoveTo { .. } => tr("Mover o cursor"),
         }
     }
 
@@ -156,27 +195,46 @@ impl Action {
     /// Short text for a key face (e.g. the current item of a carousel).
     pub fn label(&self) -> String {
         match self {
-            Action::Hotkey { keys } if keys.is_empty() => "Atalho".into(),
+            Action::Hotkey { keys } if keys.is_empty() => tr("Atalho").into(),
             Action::Hotkey { keys } => keys.to_uppercase(),
             Action::Media { key } => key.label().into(),
-            Action::Open { target } => {
+            Action::Open { target, .. } => {
                 let t = target.trim_end_matches(['\\', '/']);
-                t.rsplit(['\\', '/']).next().unwrap_or("Abrir").to_string()
+                t.rsplit(['\\', '/']).next().unwrap_or(tr("Abrir")).to_string()
             }
-            Action::Text { .. } => "Texto".into(),
+            Action::Text { .. } => tr("Texto").into(),
             Action::Spotify { command } => command.label().into(),
-            Action::Brightness { change } => format!("Brilho {change:+}"),
-            Action::Audio { command } => command.label().into(),
+            Action::Brightness { level: Some(v), .. } => trf("Brilho {}%", &[&v]),
+            Action::Brightness { change, .. } => trf("Brilho {}", &[&format!("{change:+}")]),
+            Action::Audio { command: AudioCommand::SetVolume, amount } => trf("Volume {}%", &[&(amount.unwrap_or(VOLUME_LEVEL))]),
+            Action::Audio { command, .. } => command.label().into(),
             Action::Sound { path, .. } => {
-                let name = path.rsplit(['\\', '/']).next().unwrap_or("Som");
+                let name = path.rsplit(['\\', '/']).next().unwrap_or(tr("Som"));
                 name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name).to_string()
             }
-            Action::StopSounds => "Parar sons".into(),
+            Action::StopSounds => tr("Parar sons").into(),
             Action::System { command } => command.label().into(),
             Action::Mouse { action } => action.label().into(),
             Action::Obs { command } => command.label(),
-            Action::Plugin { action, .. } => action.rsplit('.').next().unwrap_or("Plugin").to_string(),
+            Action::Plugin { action, .. } => action.rsplit('.').next().unwrap_or(tr("Plugin")).to_string(),
+            Action::Timer { seconds, .. } => clock(*seconds as u64),
+            Action::DeckSleep => tr("Desligar tela").into(),
+            Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
+            Action::CloseApp { exe } => {
+                let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
+                trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])
+            }
         }
+    }
+}
+
+/// "05:00" / "1:02:03" for a number of seconds.
+pub fn clock(seconds: u64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
     }
 }
 
@@ -206,12 +264,12 @@ impl MediaKey {
     pub fn label(self) -> &'static str {
         match self {
             MediaKey::PlayPause => "Play/Pause",
-            MediaKey::Next => "Próxima",
-            MediaKey::Previous => "Anterior",
-            MediaKey::Stop => "Parar",
-            MediaKey::VolumeUp => "Volume +",
-            MediaKey::VolumeDown => "Volume −",
-            MediaKey::Mute => "Mudo",
+            MediaKey::Next => tr("Próxima"),
+            MediaKey::Previous => tr("Anterior"),
+            MediaKey::Stop => tr("Parar"),
+            MediaKey::VolumeUp => tr("Volume +"),
+            MediaKey::VolumeDown => tr("Volume −"),
+            MediaKey::Mute => tr("Mudo"),
         }
     }
 }
@@ -243,14 +301,14 @@ impl SpotifyCommand {
 
     pub fn label(self) -> &'static str {
         match self {
-            SpotifyCommand::Open => "Abrir",
+            SpotifyCommand::Open => tr("Abrir"),
             SpotifyCommand::PlayPause => "Play/Pause",
-            SpotifyCommand::Previous => "Anterior",
-            SpotifyCommand::Next => "Próxima",
-            SpotifyCommand::VolumeDown => "Volume −",
-            SpotifyCommand::VolumeUp => "Volume +",
-            SpotifyCommand::Mute => "Mudo",
-            SpotifyCommand::NowPlaying => "Tocando agora",
+            SpotifyCommand::Previous => tr("Anterior"),
+            SpotifyCommand::Next => tr("Próxima"),
+            SpotifyCommand::VolumeDown => tr("Volume −"),
+            SpotifyCommand::VolumeUp => tr("Volume +"),
+            SpotifyCommand::Mute => tr("Mudo"),
+            SpotifyCommand::NowPlaying => tr("Tocando agora"),
         }
     }
 }
@@ -299,10 +357,10 @@ pub enum MultiMode {
 impl MultiMode {
     pub fn label(self) -> &'static str {
         match self {
-            MultiMode::Sequence => "Sequência",
-            MultiMode::Random => "Aleatória",
-            MultiMode::Cycle => "Em ciclo",
-            MultiMode::Carousel { .. } => "Carrossel",
+            MultiMode::Sequence => tr("Sequência"),
+            MultiMode::Random => tr("Aleatória"),
+            MultiMode::Cycle => tr("Em ciclo"),
+            MultiMode::Carousel { .. } => tr("Carrossel"),
         }
     }
 }

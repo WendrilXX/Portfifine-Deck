@@ -1,5 +1,6 @@
 //! Pure helpers for editing a key: which behaviour/step/field a control refers to, how to read
 //! and write its text, and short summaries for the UI.
+use deckcore::i18n::{tr, trf};
 
 use deckcore::{Action, Behavior, KeySlot, MouseAction, MultiMode, Nav, ObsCommand, Step};
 use gpui::Keystroke;
@@ -30,6 +31,8 @@ pub enum Field {
     Value(Gesture),
     /// Carousel interval of a multi-action.
     Seconds(Gesture),
+    /// Command-line arguments of an "Abrir" action.
+    Args(Gesture),
     Step(Gesture, List, usize),
 }
 
@@ -69,14 +72,25 @@ pub fn steps_mut(b: &mut Behavior, list: List) -> Option<&mut Vec<Step>> {
 pub fn action_text(a: &Action) -> Option<(String, &'static str)> {
     Some(match a {
         Action::Hotkey { keys } => (keys.clone(), "ctrl+shift+m"),
-        Action::Open { target } => (target.clone(), r"https://… ou C:\caminho\programa.exe"),
-        Action::Text { text } => (text.clone(), "Texto a digitar"),
+        Action::Open { target, .. } => (target.clone(), r"https://… ou C:\caminho\programa.exe"),
+        Action::Text { text, .. } => (text.clone(), tr("Texto a digitar")),
         Action::Sound { path, .. } => (path.clone(), r"C:\caminho\som.mp3"),
-        Action::Mouse { action: MouseAction::MoveTo { x, y } } => (format!("{x}, {y}"), "x, y (pixels da tela)"),
-        Action::Obs { command: ObsCommand::SetScene { scene } } => (scene.clone(), "Nome da cena no OBS"),
-        Action::Obs { command: ObsCommand::ToggleMute { input } } => (input.clone(), "Nome do áudio no OBS"),
+        Action::Timer { seconds, .. } => (deckcore::action::clock(*seconds as u64), tr("mm:ss, ex.: 5:00")),
+        Action::CloseApp { exe } => (exe.clone(), tr("programa.exe, ex.: chrome.exe")),
+        Action::Mouse { action: MouseAction::MoveTo { x, y } } => (format!("{x}, {y}"), tr("x, y (pixels da tela)")),
+        Action::Obs { command: ObsCommand::SetScene { scene } } => (scene.clone(), tr("Nome da cena no OBS")),
+        Action::Obs { command: ObsCommand::ToggleMute { input } } => (input.clone(), tr("Nome do áudio no OBS")),
         _ => return None,
     })
+}
+
+/// "5:00", "1:30:00" or plain seconds ("90").
+pub fn parse_clock(text: &str) -> Option<u32> {
+    let parts: Vec<&str> = text.trim().split(':').collect();
+    if parts.len() > 3 || parts.iter().any(|p| p.trim().is_empty()) {
+        return None;
+    }
+    parts.iter().try_fold(0u32, |acc, p| Some(acc.checked_mul(60)? + p.trim().parse::<u32>().ok()?))
 }
 
 /// Parses "x, y" (spaces optional).
@@ -88,9 +102,16 @@ pub fn parse_point(text: &str) -> Option<(i32, i32)> {
 fn set_action_text(a: &mut Action, text: String) {
     match a {
         Action::Hotkey { keys } => *keys = text,
-        Action::Open { target } => *target = text,
-        Action::Text { text: t } => *t = text,
+        Action::Open { target, .. } => *target = text,
+        Action::Text { text: t, .. } => *t = text,
         Action::Sound { path, .. } => *path = text,
+        Action::Timer { seconds, .. } => {
+            if let Some(s) = parse_clock(&text) {
+                *seconds = s.clamp(1, 24 * 3600);
+            }
+        }
+        // A picked file becomes its name: closing goes by program name.
+        Action::CloseApp { exe } => *exe = text.trim().rsplit(['\\', '/']).next().unwrap_or("").to_string(),
         Action::Obs { command: ObsCommand::SetScene { scene } } => *scene = text,
         Action::Obs { command: ObsCommand::ToggleMute { input } } => *input = text,
         Action::Mouse { action: MouseAction::MoveTo { x, y } } => {
@@ -110,9 +131,9 @@ fn step_mut(slot: &mut KeySlot, g: Gesture, list: List, i: usize) -> Option<&mut
 pub fn field_text(slot: &KeySlot, field: Field) -> (String, &'static str) {
     let none = (String::new(), "");
     match field {
-        Field::Title => (slot.appearance.title.clone(), "Título na tecla"),
+        Field::Title => (slot.appearance.title.clone(), tr("Título na tecla")),
         Field::AltTitle => match &slot.tap {
-            Some(Behavior::Toggle { alt, .. }) => (alt.title.clone(), "Título no 2º estado"),
+            Some(Behavior::Toggle { alt, .. }) => (alt.title.clone(), tr("Título no 2º estado")),
             _ => none,
         },
         Field::Value(g) => match behavior(slot, g) {
@@ -121,6 +142,10 @@ pub fn field_text(slot: &KeySlot, field: Field) -> (String, &'static str) {
         },
         Field::Seconds(g) => match behavior(slot, g) {
             Some(Behavior::Multi { mode: MultiMode::Carousel { seconds }, .. }) => (seconds.to_string(), "segundos"),
+            _ => none,
+        },
+        Field::Args(g) => match behavior(slot, g) {
+            Some(Behavior::Action { action: Action::Open { args, .. } }) => (args.clone(), tr("Argumentos (opcional), ex.: --incognito")),
             _ => none,
         },
         Field::Step(g, list, i) => {
@@ -153,6 +178,11 @@ pub fn apply_field(slot: &mut KeySlot, field: Field, text: String) {
                 if let Ok(v) = text.trim().parse::<u32>() {
                     *seconds = v.clamp(1, 3600);
                 }
+            }
+        }
+        Field::Args(g) => {
+            if let Some(Behavior::Action { action: Action::Open { args, .. } }) = behavior_mut(slot, g) {
+                *args = text;
             }
         }
         Field::Step(g, list, i) => match step_mut(slot, g, list, i) {
@@ -197,12 +227,12 @@ pub fn hotkey_from_keystroke(k: &Keystroke) -> Option<String> {
 
 pub fn action_summary(a: &Action) -> String {
     match a {
-        Action::Hotkey { keys } if keys.is_empty() => "Atalho".into(),
+        Action::Hotkey { keys } if keys.is_empty() => tr("Atalho").into(),
         Action::Hotkey { keys } => keys.to_uppercase(),
         Action::Media { key } => key.label().into(),
-        Action::Open { target } if target.is_empty() => "Abrir".into(),
-        Action::Open { target } => format!("Abrir {}", short_path(target)),
-        Action::Text { .. } => "Texto".into(),
+        Action::Open { target, .. } if target.is_empty() => tr("Abrir").into(),
+        Action::Open { target, .. } => trf("Abrir {}", &[&(short_path(target))]),
+        Action::Text { .. } => tr("Texto").into(),
         Action::Spotify { command } => command.label().into(),
         other => other.label(),
     }
@@ -219,15 +249,15 @@ pub fn summary(b: &Behavior) -> String {
     match b {
         Behavior::Action { action } => action_summary(action),
         Behavior::Multi { steps, mode } => format!("{} · {} passo(s)", mode.label(), steps.len()),
-        Behavior::Toggle { .. } => "Alternar".into(),
-        Behavior::Folder { .. } => "Pasta".into(),
+        Behavior::Toggle { .. } => tr("Alternar").into(),
+        Behavior::Folder { .. } => tr("Pasta").into(),
         Behavior::Navigate { nav } => match nav {
-            Nav::NextPage => "Próxima página".into(),
-            Nav::PreviousPage => "Página anterior".into(),
-            Nav::Page { index } => format!("Página {}", index + 1),
-            Nav::Profile { .. } => "Trocar perfil".into(),
-            Nav::Back => "Voltar".into(),
-            Nav::Indicator => "Indicador de página".into(),
+            Nav::NextPage => tr("Próxima página").into(),
+            Nav::PreviousPage => tr("Página anterior").into(),
+            Nav::Page { index } => trf("Página {}", &[&(index + 1)]),
+            Nav::Profile { .. } => tr("Trocar perfil").into(),
+            Nav::Back => tr("Voltar").into(),
+            Nav::Indicator => tr("Indicador de página").into(),
         },
     }
 }
@@ -235,7 +265,7 @@ pub fn summary(b: &Behavior) -> String {
 pub fn step_summary(step: &Step) -> String {
     match step {
         Step::Run { action } => action_summary(action),
-        Step::Wait { ms } => format!("Esperar {ms} ms"),
+        Step::Wait { ms } => trf("Esperar {} ms", &[&ms]),
     }
 }
 
@@ -243,6 +273,15 @@ pub fn step_summary(step: &Step) -> String {
 mod tests {
     use super::*;
     use deckcore::MediaKey;
+
+    #[test]
+    fn clock_text_parses() {
+        assert_eq!(parse_clock("5:00"), Some(300));
+        assert_eq!(parse_clock("90"), Some(90));
+        assert_eq!(parse_clock("1:30:00"), Some(5400));
+        assert_eq!(parse_clock("5:"), None);
+        assert_eq!(parse_clock("abc"), None);
+    }
 
     #[test]
     fn fields_read_and_write_nested_steps() {

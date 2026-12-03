@@ -30,6 +30,9 @@ pub enum Event {
         /// Serial numbers of every connected deck.
         #[serde(default)]
         devices: Vec<String>,
+        /// Firmware version reported by the deck (e.g. `V3.D6.1.009`).
+        #[serde(default)]
+        firmware: Option<String>,
     },
     /// The deck is not available; `fifine` = the fifine Control Deck app is holding it.
     Disconnected {
@@ -92,7 +95,7 @@ mod tests {
         write_message(
             &mut buf,
             &Request::Edit {
-                edit: Edit::SetKey { key: 3, slot: Some(KeySlot::with_action("x", Action::Text { text: "oi".into() })) },
+                edit: Edit::SetKey { key: 3, slot: Some(KeySlot::with_action("x", Action::Text { text: "oi".into(), enter: false })) },
             },
         )
         .unwrap();

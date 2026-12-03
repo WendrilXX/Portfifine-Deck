@@ -1,6 +1,7 @@
 //! Imports profiles from the fifine Control Deck (StreamDock) and Elgato Stream Deck.
 //! Both use the same `.sdProfile` folders: a `manifest.json` whose `Actions` are keyed by
 //! "column,row", with pages and folders stored as child `.sdProfile` folders.
+use deckcore::i18n::{tr, trf};
 
 use std::collections::HashMap;
 use std::fs;
@@ -82,18 +83,18 @@ fn import_archive_with(
     images: Option<PathBuf>,
     plugin_actions: HashMap<String, String>,
 ) -> Result<(Profile, Vec<String>), String> {
-    let invalid = || "o arquivo não é um perfil válido".to_string();
-    let reader = fs::File::open(file).map_err(|e| format!("não foi possível abrir o arquivo: {e}"))?;
+    let invalid = || tr("o arquivo não é um perfil válido").to_string();
+    let reader = fs::File::open(file).map_err(|e| trf("não foi possível abrir o arquivo: {}", &[&e]))?;
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| invalid())?;
     if zip.len() > ARCHIVE_ENTRIES {
-        return Err("o perfil tem arquivos demais".into());
+        return Err(tr("o perfil tem arquivos demais").into());
     }
     let _ = fs::remove_dir_all(scratch);
     fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let mut total = 0u64;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| invalid())?;
-        let Some(path) = entry.enclosed_name() else { return Err("o perfil contém caminhos inválidos".into()) };
+        let Some(path) = entry.enclosed_name() else { return Err(tr("o perfil contém caminhos inválidos").into()) };
         let out = scratch.join(path);
         if entry.is_dir() {
             fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -107,7 +108,7 @@ fn import_archive_with(
         let copied = std::io::copy(&mut std::io::Read::take(&mut entry, room + 1), &mut dest).map_err(|e| e.to_string())?;
         total += copied;
         if total > ARCHIVE_BYTES {
-            return Err("o perfil é grande demais".into());
+            return Err(tr("o perfil é grande demais").into());
         }
     }
     // The manifest sits at the top, or inside a single `.sdProfile` folder (Elgato exports).
@@ -124,7 +125,7 @@ fn import_archive_with(
     let mut conv = Converter { root, tag: tag.to_string(), images, unsupported: Vec::new(), plugin_actions };
     let profile = conv.profile().ok_or_else(invalid)?;
     if profile.pages.iter().all(|p| p.keys.iter().all(Option::is_none)) {
-        return Err("o perfil não tem teclas".into());
+        return Err(tr("o perfil não tem teclas").into());
     }
     Ok((profile, conv.unsupported))
 }
@@ -145,7 +146,7 @@ struct Converter {
 impl Converter {
     fn profile(&mut self) -> Option<Profile> {
         let manifest = read_manifest(&self.root)?;
-        let name = manifest["Name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Perfil importado").to_string();
+        let name = manifest["Name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tr("Perfil importado")).to_string();
         let own = self.root.file_name()?.to_string_lossy().to_string();
         // Shared profiles (`.streamDockProfile`) keep their current page in the root manifest.
         let current = manifest["Pages"]["Current"].as_str().unwrap_or_default().to_string();
@@ -240,9 +241,9 @@ impl Converter {
         } else if id.ends_with(".system.hotkey") {
             hotkey(settings).map(|keys| Behavior::Action { action: Action::Hotkey { keys } })
         } else if id.ends_with(".system.open") || id.ends_with(".system.website") {
-            text_setting(settings, &["path", "url", "Url"]).map(|target| Behavior::Action { action: Action::Open { target } })
+            text_setting(settings, &["path", "url", "Url"]).map(|target| Behavior::Action { action: Action::Open { target, args: String::new() } })
         } else if id.ends_with(".system.text") {
-            text_setting(settings, &["pastedText", "text"]).map(|text| Behavior::Action { action: Action::Text { text } })
+            text_setting(settings, &["pastedText", "text"]).map(|text| Behavior::Action { action: Action::Text { text, enter: false } })
         } else if id.ends_with(".system.multimedia") {
             multimedia(&id, settings).map(|key| Behavior::Action { action: Action::Media { key } })
         } else if let Some(plugin) = self.plugin_actions.get(&id) {

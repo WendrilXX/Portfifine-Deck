@@ -29,6 +29,8 @@ use hub::Hub;
 
 fn main() {
     winsys::log::init("core");
+    deckcore::i18n::set_system(&winsys::ui_language());
+    deckcore::i18n::apply(storage::load().language);
     let show_requests = match winsys::claim_instance("Core") {
         winsys::Instance::Primary(rx) => rx,
         winsys::Instance::Secondary => {

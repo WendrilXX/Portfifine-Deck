@@ -275,13 +275,13 @@ fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool) {
                 s(26.0)
             };
             let px = face.title_size.map(|v| v as f32).unwrap_or(auto);
-            draw_text(img, &face.title, K as f32 / 2.0, px, color, over_picture);
+            draw_text(img, &face.title, K as f32 / 2.0, px, color, over_picture && !face.title_plain);
         }
         TitlePos::Top | TitlePos::Bottom => {
             let px = face.title_size.map(|v| v as f32).unwrap_or(s(13.0));
             let band = ((px * 1.55).round() as u32).clamp(su(14), K / 2);
             let y0 = if pos == TitlePos::Top { 0 } else { K - band };
-            if over_picture {
+            if over_picture && !face.title_plain {
                 for y in y0..y0 + band {
                     for x in 0..K {
                         for c in &mut img.get_pixel_mut(x, y).0 {

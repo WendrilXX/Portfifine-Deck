@@ -169,6 +169,54 @@ pub struct Deck {
 }
 
 /// Serial numbers of every connected deck.
+/// The firmware version (e.g. `V3.D6.1.009`), read the way the fifine app does: a Windows
+/// input-report request (`HidD_GetInputReport`) on the control interface. Read-only; works
+/// while the deck is open elsewhere. `serial` picks the deck when several are connected.
+pub fn firmware_version(serial: Option<&str>) -> Option<String> {
+    use windows_sys::Win32::Devices::HumanInterfaceDevice::HidD_GetInputReport;
+    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileA, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+
+    let api = HidApi::new().ok()?;
+    let info = api.device_list().find(|d| {
+        d.vendor_id() == VENDOR_ID
+            && d.product_id() == PRODUCT_ID
+            && d.usage_page() == CONTROL_USAGE_PAGE
+            && serial.is_none_or(|s| d.serial_number() == Some(s))
+    })?;
+    let mut buf = vec![0u8; 513];
+    let ok = unsafe {
+        let h = CreateFileA(
+            info.path().as_ptr() as *const u8,
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        );
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let ok = HidD_GetInputReport(h, buf.as_mut_ptr() as *mut _, buf.len() as u32) != 0;
+        CloseHandle(h);
+        ok
+    };
+    if ok {
+        parse_version(&buf)
+    } else {
+        None
+    }
+}
+
+/// The version text inside an input report: the first run of printable characters that
+/// starts with a letter (the report begins with its id byte).
+fn parse_version(buf: &[u8]) -> Option<String> {
+    buf.split(|&b| !(0x21..0x7f).contains(&b))
+        .find(|run| run.len() >= 3 && run[0].is_ascii_alphabetic())
+        .map(|run| String::from_utf8_lossy(run).into_owned())
+}
+
 pub fn list_serials() -> Vec<String> {
     let Ok(api) = HidApi::new() else { return Vec::new() };
     let mut serials: Vec<String> = api
@@ -272,6 +320,14 @@ impl Deck {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn firmware_text_is_found_in_the_report() {
+        let mut report = vec![0u8; 64];
+        report[1..12].copy_from_slice(b"V3.D6.1.009");
+        assert_eq!(super::parse_version(&report).as_deref(), Some("V3.D6.1.009"));
+        assert_eq!(super::parse_version(&[0u8; 16]), None);
+    }
+
     use super::*;
 
     #[test]

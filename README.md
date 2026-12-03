@@ -1,37 +1,69 @@
 # Portfifine Deck
 
-A lightweight, open-source app for the **fifine AmpliGame D6** (Fifine's 15-key deck), built to
-replace *fifine Control Deck*. Written in Rust, runs on Windows 10/11.
+A lightweight, open-source alternative to **fifine Control Deck** for the **fifine AmpliGame D6**
+(Fifine's 15-key deck). It does what the official app does and adds features of its own:
+* the same profiles and plugins;
+* hold actions;
+* auto-switching profiles;
+* native Spotify and OBS control.
+
+It uses a fraction of the official app's memory and disk. It is written in Rust and runs on
+Windows 10/11.
 
 > Portfifine is an independent project. It is not made by, affiliated with or endorsed by Fifine
 > or Mirabox.
 
-> The app's interface is currently in Brazilian Portuguese; English is on the [roadmap](docs/ROADMAP.md).
+## Why switch
+
+These numbers come from the same PC and the same deck, with both apps idle
+([full benchmark](docs/BENCHMARK.md)):
+
+| | Portfifine | fifine Control Deck |
+|---|---|---|
+| Memory, in the tray | **28 MB** (1 process) | 373 MB (6 processes) |
+| CPU, idle in the tray | **0.3%** of a core | 5.7% of a core |
+| Window on screen | **0.4 s** | 1.5 s |
+| Installed size | **~23 MB** | 885 MB |
+
+The editor is a separate process that only runs while its window is open. When you close it, the
+deck keeps working on a single 28 MB background process.
 
 ## Features
 
-* **Stream Deck-style editor**: drag actions onto keys, with profiles, pages, folders,
-  tap/hold, toggles and multi-actions. Ctrl+Z undoes.
-* **Built-in actions**: keyboard shortcuts, media, volume and audio devices, open apps and
-  websites, type text, Windows commands, mouse, soundboard and deck brightness.
+* **Stream Deck-style editor**:
+  * drag actions onto keys;
+  * profiles, pages and folders;
+  * tap and hold, toggles and multi-actions;
+  * Ctrl+Z undoes.
+* **Built-in actions**:
+  * keyboard shortcuts, media keys, volume and audio devices;
+  * open apps and websites, close apps, type text;
+  * Windows commands, mouse;
+  * timer, soundboard, deck brightness and sleep.
 * **Native Spotify control**: play, pause, skip and change Spotify's own volume. No account or
   Premium needed.
 * **Native OBS Studio control**: scenes, recording, streaming and audio (obs-websocket v5).
-* **Visuals**: SVG/PNG/JPG icons, animated GIF keys, page backgrounds, titles and colors.
-* **Stream Deck / StreamDock plugins**: Fifine and Elgato plugins (SDK v2/v3) run, each with
-  its own settings window.
-* **Store**: plugins, icon packs and ready-made profiles from the Mirabox catalog (the same one
-  Fifine uses), filtered to Windows and the D6, downloaded over HTTPS.
+* **Visuals**:
+  * SVG/PNG/JPG icons and animated GIF keys;
+  * page backgrounds;
+  * titles and colors, with or without outline.
+* **Stream Deck / StreamDock plugins**: install them from the Store or from a file. Plugins built
+  for Fifine or Elgato (SDK v2/v3) run, whether native, Node.js or HTML. Each has its own settings
+  window.
+* **Store**: plugins, icon packs and ready-made profiles from the Mirabox catalog, the same one
+  Fifine uses. It is filtered to Windows and the D6, and downloads go over HTTPS.
 * **Import**: brings in the profiles from fifine Control Deck and Elgato Stream Deck on this PC.
 * **Auto-switching**: the deck changes profile when an app comes into focus.
-* **Light**: the core lives in the tray and uses little memory. The editor only opens when you
-  need it and fully exits when closed.
+* **Languages**: English, Portuguese and Spanish. The app follows Windows' language, and you can
+  change it in *System*.
+* **Device info**: the deck's serial number and firmware version. Portfifine also warns when
+  fifine Control Deck is running and offers to close it.
 
 ## Install
 
 1. Download `Portfifine-Setup-<version>.exe` from [Releases](../../releases).
-2. Close **fifine Control Deck**. Only one app can control the deck at a time. If it starts with
-   Windows, turn that off in its settings or in Task Manager → Startup apps.
+2. Close **fifine Control Deck**, since only one app can control the deck at a time. If it starts
+   with Windows, turn that off in its settings or in Task Manager → Startup apps.
 3. Run the installer. It does not need administrator rights and installs for your user only.
 
 ### Windows SmartScreen warning
@@ -64,15 +96,16 @@ tray) and open the editor from the tray icon.
 | Folder | What it is |
 |---|---|
 | `crates/deck` | USB driver for the D6 (HID protocol) |
-| `crates/core` | Profiles, pages, actions and deck logic, with no Windows or UI code (testable) |
+| `crates/core` | Profiles, pages, actions, deck logic and translations, with no Windows or UI code (testable) |
 | `crates/portfifine` | The core (`portfifine.exe`): deck, actions, plugins, Spotify, OBS and tray |
 | `crates/editor` | The editor (`portfifine-editor.exe`), built with [GPUI](https://www.gpui.rs) |
-| `crates/inspector` | Plugin settings window (WebView2) |
-| `crates/winsys` | Windows integration: single instance, start with Windows, folders |
+| `crates/inspector` | Plugin settings window and HTML plugin runner (WebView2) |
+| `crates/winsys` | Windows integration: single instance, start with Windows, folders, language |
 | `installer` | Inno Setup script |
-| `docs` | [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) (in Portuguese) |
+| `docs` | [Architecture](docs/ARCHITECTURE.md) · [Benchmark](docs/BENCHMARK.md) |
 
-Data lives in `%APPDATA%\Portfifine`. Uninstalling keeps your profiles.
+Settings, profiles and imported icons live in `%APPDATA%\Portfifine`, and uninstalling keeps
+them. The plugin web cache lives in `%LOCALAPPDATA%\Portfifine`.
 
 ## License
 

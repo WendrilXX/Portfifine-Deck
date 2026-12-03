@@ -1,4 +1,5 @@
 //! Persistent data: library → profiles → pages → keys. Serialised as `library.json`.
+use crate::i18n::tr;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,9 @@ pub struct Appearance {
     pub title_size: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_color: Option<u32>,
+    /// Draws the title without the dark edge / dark band used for readability over pictures.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub title_plain: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,7 +45,7 @@ fn default_color() -> u32 {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { title: String::new(), color: DEFAULT_COLOR, icon: None, title_pos: None, title_size: None, title_color: None }
+        Self { title: String::new(), color: DEFAULT_COLOR, icon: None, title_pos: None, title_size: None, title_color: None, title_plain: false }
     }
 }
 
@@ -82,6 +86,36 @@ pub struct KeySlot {
 }
 
 impl KeySlot {
+    /// New plugin contexts for every plugin action on this key (see `Page::renew_plugin_contexts`).
+    pub fn renew_plugin_contexts(&mut self) {
+        fn steps(list: &mut [Step]) {
+            for step in list {
+                if let Step::Run { action } = step {
+                    renew(action);
+                }
+            }
+        }
+        fn renew(action: &mut Action) {
+            if let Action::Plugin { context, .. } = action {
+                *context = crate::plugin::new_context();
+            }
+        }
+        for b in [&mut self.tap, &mut self.hold].into_iter().flatten() {
+            match b {
+                Behavior::Action { action } => renew(action),
+                Behavior::Multi { steps: list, .. } => steps(list),
+                Behavior::Toggle { first, second, .. } => {
+                    steps(first);
+                    steps(second);
+                }
+                Behavior::Folder { page } => page.renew_plugin_contexts(),
+                Behavior::Navigate { .. } => {}
+            }
+        }
+    }
+}
+
+impl KeySlot {
     pub fn with_action(title: &str, action: Action) -> Self {
         Self {
             appearance: Appearance { title: title.into(), ..Default::default() },
@@ -107,6 +141,14 @@ impl Default for Page {
 }
 
 impl Page {
+    /// Gives every plugin key on the page (and in its folders) a new context, so a copy does
+    /// not share settings with the original.
+    pub fn renew_plugin_contexts(&mut self) {
+        for slot in self.keys.iter_mut().flatten() {
+            slot.renew_plugin_contexts();
+        }
+    }
+
     /// Makes sure there are exactly 15 slots, recursing into folders.
     pub fn normalize(&mut self) {
         self.keys.resize(KEY_COUNT, None);
@@ -202,6 +244,9 @@ pub struct Library {
     /// How far the deck is turned clockwise: 0, 90, 180 or 270.
     #[serde(default)]
     pub rotation: u16,
+    /// Interface language (Automático = the Windows language).
+    #[serde(default)]
+    pub language: crate::i18n::Language,
     /// OBS Studio connection.
     #[serde(default)]
     pub obs: crate::obs::ObsSettings,
@@ -222,10 +267,11 @@ impl Default for Library {
             sleep_minutes: 0,
             obs: Default::default(),
             rotation: 0,
+            language: Default::default(),
             device: None,
             disabled_plugins: Vec::new(),
             default_profile: "default".into(),
-            profiles: vec![Profile::new("default", "Padrão")],
+            profiles: vec![Profile::new("default", tr("Padrão"))],
         }
     }
 }
@@ -237,7 +283,7 @@ impl Library {
         self.brightness = self.brightness.min(100);
         self.rotation = crate::layout::normalize(self.rotation);
         if self.profiles.is_empty() {
-            self.profiles.push(Profile::new("default", "Padrão"));
+            self.profiles.push(Profile::new("default", tr("Padrão")));
         }
         for p in &mut self.profiles {
             if p.pages.is_empty() {

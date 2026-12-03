@@ -9,4 +9,4 @@ license.workspace = true
 anyhow.workspace = true
 hidapi.workspace = true
 image.workspace = true
-
+windows-sys = { workspace = true, features = ["Win32_Devices_HumanInterfaceDevice", "Win32_Storage_FileSystem"] }

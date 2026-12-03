@@ -1,5 +1,6 @@
 //! Local Spotify control through `libspotifyctl.dll` (bundled in `third_party/libspotifyctl`): Windows SMTC for playback and Core Audio for Spotify's own volume.
 //! No account, OAuth or Premium needed.
+use deckcore::i18n::{tr, trf};
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -86,7 +87,7 @@ impl Spotify {
     pub fn load() -> Result<Self, String> {
         let path = find_dll().ok_or_else(|| format!("{DLL} não encontrada ao lado do app"))?;
         unsafe {
-            let lib = Library::new(&path).map_err(|e| format!("Falha ao carregar {DLL}: {e}"))?;
+            let lib = Library::new(&path).map_err(|e| trf("Falha ao carregar {}: {}", &[&DLL, &e]))?;
             macro_rules! sym {
                 ($name:literal) => {
                     *lib.get($name).map_err(|e| format!("{DLL} sem a função esperada: {e}"))?
@@ -111,7 +112,7 @@ impl Spotify {
             };
             let h = new();
             if h.is_null() {
-                return Err("spotifyctl_new() falhou".into());
+                return Err(tr("spotifyctl_new() falhou").into());
             }
             (f.start)(h);
             Ok(Self { f, h, _lib: lib })
@@ -129,7 +130,7 @@ impl Spotify {
             if (self.f.is_running)(self.h) != 0 {
                 Ok(())
             } else {
-                Err("O Spotify não está aberto".into())
+                Err(tr("O Spotify não está aberto").into())
             }
         }
     }
@@ -182,7 +183,7 @@ impl Spotify {
                 SpotifyCommand::VolumeUp | SpotifyCommand::VolumeDown => {
                     let v = (self.f.get_app_volume)(self.h);
                     if v < 0.0 {
-                        return Err("Comece a tocar algo no Spotify para ajustar o volume".into());
+                        return Err(tr("Comece a tocar algo no Spotify para ajustar o volume").into());
                     }
                     let step = if cmd == SpotifyCommand::VolumeUp { VOLUME_STEP } else { -VOLUME_STEP };
                     (self.f.set_app_volume)(self.h, (v + step).clamp(0.0, 1.0))
@@ -195,7 +196,7 @@ impl Spotify {
             if ok != 0 {
                 Ok(())
             } else {
-                Err(format!("O Spotify não respondeu ao comando \"{}\"", cmd.label()))
+                Err(trf("O Spotify não respondeu ao comando \"{}\"", &[&(cmd.label())]))
             }
         }
     }

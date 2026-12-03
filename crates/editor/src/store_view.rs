@@ -1,5 +1,6 @@
 //! The "Loja" screen inside the editor: lists the store catalog and installs plugins, icon
 //! packs and ready-made profiles through the same code as files picked by hand.
+use deckcore::i18n::{tr, trf};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -44,7 +45,7 @@ pub struct StoreState {
 
 impl StoreState {
     pub fn new(kind: Kind, cx: &mut Context<DeckStudio>) -> Self {
-        let search = cx.new(|cx| TextInput::new("Buscar na loja…", cx));
+        let search = cx.new(|cx| TextInput::new(tr("Buscar na loja…"), cx));
         let sub = cx.subscribe(&search, |_, _, _: &TextChanged, cx| cx.notify());
         Self {
             kind,
@@ -204,13 +205,13 @@ impl DeckStudio {
             let size = cx.background_executor().spawn(async move { store::size(&url) }).await;
             let detail = format!(
                 "{}versão {}{}.\n\nPlugins são programas de terceiros e rodam no seu PC com as suas permissões. Instale só se confiar no autor. O arquivo vem do servidor oficial da Mirabox (StreamDock), por HTTPS.",
-                if item.author.is_empty() { String::new() } else { format!("Por {} · ", item.author) },
+                if item.author.is_empty() { String::new() } else { trf("Por {} · ", &[&item.author]) },
                 if item.version.is_empty() { "?" } else { &item.version },
                 size.map(|b| format!(" · {}", store::human_size(b))).unwrap_or_default(),
             );
-            let title = format!("Instalar o plugin \"{}\"?", item.title);
+            let title = trf("Instalar o plugin \"{}\"?", &[&item.title]);
             let answer = window_handle.update(cx, |_, window, cx| {
-                window.prompt(gpui::PromptLevel::Warning, &title, Some(&detail), &["Instalar", "Cancelar"], cx)
+                window.prompt(gpui::PromptLevel::Warning, &title, Some(&detail), &[tr("Instalar"), tr("Cancelar")], cx)
             });
             let ok = match answer {
                 Ok(rx) => rx.await == Ok(0),
@@ -286,26 +287,26 @@ impl DeckStudio {
                 match (result, kind) {
                     (Ok(Outcome::Profile(profile, unsupported)), _) => {
                         let keys: usize = profile.pages.iter().map(|p| p.keys.iter().flatten().count()).sum();
-                        this.push_log(format!("Loja: perfil \"{name}\" adicionado ({keys} teclas)"));
+                        this.push_log(trf("Loja: perfil \"{}\" adicionado ({} teclas)", &[&name, &keys]));
                         if !unsupported.is_empty() {
-                            this.push_log(format!("⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}", unsupported.join(", ")));
+                            this.push_log(trf("⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}", &[&(unsupported.join(", "))]));
                         }
                         this.send(Edit::ImportProfile { profile });
-                        let extra = if unsupported.is_empty() { String::new() } else { format!(" · {} sem equivalente (veja o registro)", unsupported.len()) };
-                        this.show_notice(format!("Perfil \"{name}\" adicionado e ativado ({}){extra}", super::teclas(keys)), false, cx);
+                        let extra = if unsupported.is_empty() { String::new() } else { trf(" · {} sem equivalente (veja o registro)", &[&(unsupported.len())]) };
+                        this.show_notice(trf("Perfil \"{}\" adicionado e ativado ({}){}", &[&name, &(super::teclas(keys)), &extra]), false, cx);
                     }
                     (Ok(_), Kind::Plugins) => {
                         this.send(Edit::ReloadPlugins);
-                        this.push_log(format!("Loja: plugin \"{name}\" instalado"));
-                        this.show_notice(format!("Plugin \"{name}\" instalado: as ações já estão na biblioteca"), false, cx);
+                        this.push_log(trf("Loja: plugin \"{}\" instalado", &[&name]));
+                        this.show_notice(trf("Plugin \"{}\" instalado: as ações já estão na biblioteca", &[&name]), false, cx);
                     }
                     (Ok(_), _) => {
                         this.packs = Some(crate::icons::scan());
                         this.pack_filter = None;
-                        this.push_log(format!("Loja: pacote \"{name}\" instalado"));
-                        this.show_notice(format!("Pacote \"{name}\" instalado: veja na aba Ícones"), false, cx);
+                        this.push_log(trf("Loja: pacote \"{}\" instalado", &[&name]));
+                        this.show_notice(trf("Pacote \"{}\" instalado: veja na aba Ícones", &[&name]), false, cx);
                     }
-                    (Err(e), _) => this.push_log(format!("⚠ Loja: \"{name}\" não instalado: {e}")),
+                    (Err(e), _) => this.show_error(trf("\"{}\" não foi instalado: {}", &[&name, &e]), cx),
                 }
                 cx.notify();
             });
@@ -319,7 +320,7 @@ impl DeckStudio {
         let query = s.search.read(cx).text().trim().to_lowercase();
 
         let mut kinds = div().flex().items_center().gap_1();
-        for (n, (k, label)) in [(Kind::Plugins, "Plugins"), (Kind::Icons, "Ícones"), (Kind::Profiles, "Perfis")].into_iter().enumerate() {
+        for (n, (k, label)) in [(Kind::Plugins, tr("Plugins")), (Kind::Icons, tr("Ícones")), (Kind::Profiles, tr("Perfis"))].into_iter().enumerate() {
             kinds = kinds.child(tab(("store-kind", n), label, kind == k).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.open_store(k, cx);
             })));
@@ -353,10 +354,10 @@ impl DeckStudio {
                             .cursor_pointer()
                             .hover(|s| s.bg(rgb(SURFACE_HI)).text_color(rgb(TEXT)))
                             .child(crate::ui_icons::icon("chevron-left").text_color(rgb(MUTED)))
-                            .child("Voltar ao deck")
+                            .child(tr("Voltar ao deck"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_store(cx))),
                     )
-                    .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).child("Loja"))
+                    .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).child(tr("Loja")))
                     .child(kinds),
             )
             .child(
@@ -365,13 +366,13 @@ impl DeckStudio {
                     .items_center()
                     .gap_2()
                     .child(div().w(px(220.)).child(s.search.clone()))
-                    .child(chip("store-popular", "Mais baixados", !s.recent).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(chip("store-popular", tr("Mais baixados"), !s.recent).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(s) = this.store.as_mut() {
                             s.recent = false;
                         }
                         cx.notify()
                     })))
-                    .child(chip("store-recent", "Mais recentes", s.recent).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(chip("store-recent", tr("Mais recentes"), s.recent).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(s) = this.store.as_mut() {
                             s.recent = true;
                         }
@@ -384,23 +385,23 @@ impl DeckStudio {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(|s| s.bg(rgb(SURFACE_HI)))
-                            .tooltip(tip("Buscar a lista de novo"))
+                            .tooltip(tip(tr("Buscar a lista de novo")))
                             .child(crate::ui_icons::icon("repeat").text_color(rgb(MUTED)))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.load_catalog(kind, true, cx))),
                     ),
             );
 
         let body: gpui::AnyElement = match s.lists.get(&kind) {
-            None | Some(List::Loading) => centered(hint("Carregando a loja…")).into_any_element(),
+            None | Some(List::Loading) => centered(hint(tr("Carregando a loja…"))).into_any_element(),
             Some(List::Failed(e)) => centered(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_3()
-                    .child(div().text_sm().child("Não foi possível abrir a loja"))
+                    .child(div().text_sm().child(tr("Não foi possível abrir a loja")))
                     .child(hint(format!("{e}. Confira a internet e tente de novo.")))
-                    .child(button("store-retry", "Tentar de novo").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.load_catalog(kind, true, cx)))),
+                    .child(button("store-retry", tr("Tentar de novo")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.load_catalog(kind, true, cx)))),
             )
             .into_any_element(),
             Some(List::Ready { items, stale }) => self.store_grid(kind, items, *stale, &query, cx).into_any_element(),
@@ -420,7 +421,7 @@ impl DeckStudio {
             }
         }
         let mut chips = div().flex().flex_wrap().gap_2().child(
-            chip("cat-all", format!("Todas ({})", items.len()), s.category.is_none()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            chip("cat-all", trf("Todas ({})", &[&(items.len())]), s.category.is_none()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 if let Some(s) = this.store.as_mut() {
                     s.category = None;
                 }
@@ -458,11 +459,11 @@ impl DeckStudio {
             grid = grid.child(self.store_card(kind, item, cx));
         }
         let note = if stale {
-            "Sem conexão com a loja: mostrando a última lista salva."
+            tr("Sem conexão com a loja: mostrando a última lista salva.")
         } else if kind == Kind::Profiles {
-            "Perfis prontos da Mirabox. Cada um vira um perfil novo no Portfifine; nada do que você já tem é alterado."
+            tr("Perfis prontos da Mirabox. Cada um vira um perfil novo no Portfifine; nada do que você já tem é alterado.")
         } else {
-            "Catálogo da Mirabox (o mesmo da loja da Fifine). Os arquivos só vêm do servidor oficial deles, por HTTPS."
+            tr("Catálogo da Mirabox (o mesmo da loja da Fifine). Os arquivos só vêm do servidor oficial deles, por HTTPS.")
         };
         div().id("store-scroll").flex_1().min_h_0().overflow_y_scroll().p_4().child(
             div()
@@ -471,7 +472,7 @@ impl DeckStudio {
                 .gap_4()
                 .child(div().text_xs().text_color(rgb(if stale { WARN } else { MUTED })).child(note))
                 .child(chips)
-                .child(if shown.is_empty() { hint("Nada encontrado.").into_any_element() } else { grid.into_any_element() }),
+                .child(if shown.is_empty() { hint(tr("Nada encontrado.")).into_any_element() } else { grid.into_any_element() }),
         )
     }
 
@@ -481,7 +482,7 @@ impl DeckStudio {
         let installed = self.installed(kind, item);
 
         let action: gpui::AnyElement = match (s.jobs.get(&item.id), &installed) {
-            (Some(Job::Waiting), _) => status(MUTED, "Preparando…").into_any_element(),
+            (Some(Job::Waiting), _) => status(MUTED, tr("Preparando…")).into_any_element(),
             (Some(Job::Downloading { done, total }), _) => {
                 let (d, t) = (done.load(Ordering::Relaxed), total.load(Ordering::Relaxed));
                 let frac = if t > 0 { (d as f32 / t as f32).clamp(0., 1.) } else { 0. };
@@ -500,30 +501,30 @@ impl DeckStudio {
                     .child(div().text_xs().text_color(rgb(MUTED)).child(if t > 0 { format!("{:.0}%", frac * 100.) } else { store::human_size(d) }))
                     .into_any_element()
             }
-            (Some(Job::Done), _) if kind == Kind::Profiles => status(OK, "Adicionado").into_any_element(),
-            (Some(Job::Done), _) | (None, Installed::Yes) => status(OK, "Instalado").into_any_element(),
+            (Some(Job::Done), _) if kind == Kind::Profiles => status(OK, tr("Adicionado")).into_any_element(),
+            (Some(Job::Done), _) | (None, Installed::Yes) => status(OK, tr("Instalado")).into_any_element(),
             (Some(Job::Failed(e)), _) => {
                 let item = item.clone();
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().id(SharedString::from(format!("err-{}", item.id))).tooltip(tip(e.clone())).child(status(ERROR, "Falhou")))
-                    .child(install_button(&item.id, "Tentar de novo").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    .child(div().id(SharedString::from(format!("err-{}", item.id))).tooltip(tip(e.clone())).child(status(ERROR, tr("Falhou"))))
+                    .child(install_button(&item.id, tr("Tentar de novo")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.start_install(kind, item.clone(), window, cx)
                     })))
                     .into_any_element()
             }
             (None, Installed::Other(v)) => {
                 let item = item.clone();
-                install_button(&item.id, "Atualizar")
-                    .tooltip(tip(format!("Você tem a versão {v}; a loja tem a {}", item.version)))
+                install_button(&item.id, tr("Atualizar"))
+                    .tooltip(tip(trf("Você tem a versão {}; a loja tem a {}", &[&v, &item.version])))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_install(kind, item.clone(), window, cx)))
                     .into_any_element()
             }
             (None, Installed::No) => {
                 let item = item.clone();
-                install_button(&item.id, if kind == Kind::Profiles { "Adicionar" } else { "Instalar" })
+                install_button(&item.id, if kind == Kind::Profiles { tr("Adicionar") } else { tr("Instalar") })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_install(kind, item.clone(), window, cx)))
                     .into_any_element()
             }
@@ -535,7 +536,7 @@ impl DeckStudio {
             about.push_str(&item.compatibility);
         }
         let meta = [
-            (!item.author.is_empty()).then(|| format!("por {}", item.author)),
+            (!item.author.is_empty()).then(|| trf("por {}", &[&item.author])),
             (!item.version.is_empty()).then(|| format!("v{}", item.version)),
         ]
         .into_iter()
@@ -623,7 +624,7 @@ impl DeckStudio {
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(rgb(TEXT)))
                                         .tooltip(tip(url.clone()))
-                                        .child("Ajuda")
+                                        .child(tr("Ajuda"))
                                         .on_click(move |_, _, _| {
                                             let _ = std::process::Command::new("explorer").arg(&url).spawn();
                                         }),
@@ -659,7 +660,7 @@ fn category_label(kind: Kind, category: &str) -> String {
     if up.starts_with("293") {
         format!("{category} · 15 teclas, como o D6")
     } else if up == "N3" {
-        "N3 · 6 teclas e botões".to_string()
+        tr("N3 · 6 teclas e botões").to_string()
     } else {
         category.to_string()
     }

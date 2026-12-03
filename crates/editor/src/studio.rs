@@ -1,4 +1,5 @@
 //! The editor window: deck canvas, action library and key inspector.
+use deckcore::i18n::{tr, trf};
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::Sender;
@@ -18,17 +19,17 @@ use crate::catalog::{self, Category};
 use crate::edit::{self, Field, Gesture, List};
 use crate::icons::{self, Pack};
 use crate::keycap::{self, DragPreview, KeyState};
-use crate::text_input::{TextChanged, TextInput};
+use crate::text_input::{Submitted, TextChanged, TextInput};
 use crate::theme::*;
 
 #[path = "store_view.rs"]
 mod store_view;
 
-actions!(studio, [CopyKey, PasteKey, DeleteKey, UndoEdit]);
+actions!(studio, [CopyKey, PasteKey, DeleteKey, UndoEdit, TabActions, TabIcons, TabPlugins, TabProfile, TabSystem, FindAction]);
 
 const CONTEXT: &str = "DeckStudio";
 const CORE_EXE: &str = "portfifine.exe";
-const MAX_LOG: usize = 10;
+const MAX_LOG: usize = 200;
 const MAX_UNDO: usize = 50;
 const MAX_ICONS_SHOWN: usize = 120;
 const SLEEP_OPTIONS: [(u32, &str); 5] = [(0, "Nunca"), (1, "1 min"), (5, "5 min"), (10, "10 min"), (30, "30 min")];
@@ -39,6 +40,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-v", PasteKey, Some(CONTEXT)),
         KeyBinding::new("delete", DeleteKey, Some(CONTEXT)),
         KeyBinding::new("ctrl-z", UndoEdit, Some(CONTEXT)),
+        KeyBinding::new("ctrl-1", TabActions, Some(CONTEXT)),
+        KeyBinding::new("ctrl-2", TabIcons, Some(CONTEXT)),
+        KeyBinding::new("ctrl-3", TabPlugins, Some(CONTEXT)),
+        KeyBinding::new("ctrl-4", TabProfile, Some(CONTEXT)),
+        KeyBinding::new("ctrl-5", TabSystem, Some(CONTEXT)),
+        KeyBinding::new("ctrl-f", FindAction, Some(CONTEXT)),
     ]);
 }
 
@@ -65,7 +72,6 @@ enum SideTab {
 enum InspectorTab {
     Appearance,
     Tap,
-    Hold,
 }
 
 /// Dragged from the action library.
@@ -99,10 +105,38 @@ enum Undo {
     Profile { index: usize, profile: deckcore::Profile },
 }
 
-/// Short message under the deck, optionally with "Desfazer".
+/// A small menu opened by right-clicking a key or by the page "⋯" button.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MenuKind {
+    Key(usize),
+    Page,
+    Profiles,
+    Help,
+    Packs,
+    RunningApps,
+}
+
+#[derive(Clone, Copy)]
+enum MenuCmd {
+    Test(usize),
+    Copy,
+    Paste,
+    Clear,
+    DuplicatePage,
+    MovePage(i32),
+    RemovePage,
+    Background,
+    NoBackground,
+    ManageProfile,
+    Pack(Option<usize>),
+    AddApp(usize),
+}
+
+/// Short message under the deck, optionally with "Desfazer". Errors stay until closed.
 struct Notice {
     text: SharedString,
     undo: bool,
+    error: bool,
 }
 
 const NOTICE_SECS: u64 = 8;
@@ -118,6 +152,8 @@ pub struct DeckStudio {
     obs: deckcore::ObsStatus,
     /// Serial numbers of the connected decks.
     devices: Vec<String>,
+    /// Firmware version of the deck in use.
+    firmware: Option<String>,
     /// Installed plugins (from the core) and the port their settings pages connect to.
     plugins: Vec<deckcore::PluginInfo>,
     plugin_port: u16,
@@ -128,12 +164,21 @@ pub struct DeckStudio {
     obs_password: Entity<TextInput>,
     obs_password_visible: bool,
     autostart: bool,
+    /// Starting with Windows also opens the editor.
+    autostart_editor: bool,
+    /// Ask to close the fifine app when it opens.
+    fifine_prompt: bool,
+    /// Backups made by "Restaurar padrão…" (path, Unix time), newest first.
+    backups: Vec<(std::path::PathBuf, u64)>,
     log: VecDeque<SharedString>,
     focus: FocusHandle,
     side_tab: SideTab,
     inspector_tab: InspectorTab,
     search: Entity<TextInput>,
     icon_search: Entity<TextInput>,
+    plugin_search: Entity<TextInput>,
+    /// Programs with a window, for the "Programas abertos" menu (refreshed when it opens).
+    running_apps: Vec<String>,
     /// Installed icon packs, loaded when the Icons tab is first opened.
     packs: Option<Vec<Pack>>,
     pack_filter: Option<usize>,
@@ -145,6 +190,19 @@ pub struct DeckStudio {
     field_subscriptions: Vec<Subscription>,
     recording: Option<Field>,
     clipboard: Option<KeySlot>,
+    /// Profile being renamed inside the profile menu, and its name field.
+    renaming: Option<String>,
+    /// Index of a profile just created from the menu, to rename once it exists.
+    pending_rename: Option<usize>,
+    rename_input: Entity<TextInput>,
+    /// The "Ao segurar" part of the Ação tab was opened on a key without a hold action.
+    hold_open: bool,
+    /// Library: showing plugin actions instead of built-in ones.
+    library_plugins: bool,
+    /// Library groups the user opened ("cat:Sistema", "plug:<uuid>"); all start closed.
+    expanded: std::collections::HashSet<String>,
+    /// Open context menu and where it was opened.
+    menu: Option<(MenuKind, gpui::Point<gpui::Pixels>)>,
     undo: Vec<Undo>,
     notice: Option<Notice>,
     notice_gen: u64,
@@ -162,10 +220,14 @@ impl Focusable for DeckStudio {
 
 impl DeckStudio {
     pub fn new(snap: Snapshot, requests: Sender<Request>, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| TextInput::new("Buscar ação…", cx));
-        let icon_search = cx.new(|cx| TextInput::new("Buscar ícone (nome ou etiqueta)…", cx));
-        let profile_name_input = cx.new(|cx| TextInput::new("Nome do perfil", cx));
-        let apps_input = cx.new(|cx| TextInput::new("obs64.exe, chrome.exe", cx));
+        // The language comes with the first snapshot; texts built below already use it.
+        deckcore::i18n::apply(snap.library.language);
+        let search = cx.new(|cx| TextInput::new(tr("Buscar ação…"), cx));
+        let icon_search = cx.new(|cx| TextInput::new(tr("Buscar ícone…"), cx));
+        let plugin_search = cx.new(|cx| TextInput::new(tr("Buscar plugin…"), cx));
+        let profile_name_input = cx.new(|cx| TextInput::new(tr("Nome do perfil"), cx));
+        let rename_input = cx.new(|cx| TextInput::new(tr("Nome do perfil"), cx));
+        let apps_input = cx.new(|cx| TextInput::new(tr("programa.exe (ex.: obs64.exe)"), cx));
         let obs_cfg = snap.library.obs.clone();
         let obs_host = cx.new(|cx| {
             let mut i = TextInput::new("localhost", cx);
@@ -178,7 +240,7 @@ impl DeckStudio {
             i
         });
         let obs_password = cx.new(|cx| {
-            let mut i = TextInput::new("Senha do servidor WebSocket", cx);
+            let mut i = TextInput::new(tr("Senha do servidor WebSocket"), cx);
             i.set_masked(true);
             i.set_text(obs_cfg.password.clone(), cx);
             i
@@ -186,13 +248,15 @@ impl DeckStudio {
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, _: &TextChanged, cx| cx.notify()),
             cx.subscribe(&icon_search, |_, _, _: &TextChanged, cx| cx.notify()),
+            cx.subscribe(&plugin_search, |_, _, _: &TextChanged, cx| cx.notify()),
+            cx.subscribe(&rename_input, |this, _, _: &Submitted, cx| this.finish_rename(cx)),
             cx.subscribe(&profile_name_input, |this, input, _: &TextChanged, cx| {
                 let name = input.read(cx).text().to_string();
                 this.send(Edit::RenameProfile { id: this.profile_id(), name });
             }),
-            cx.subscribe(&apps_input, |this, input, _: &TextChanged, cx| {
-                let apps = input.read(cx).text().split(',').map(str::to_string).collect();
-                this.send(Edit::SetProfileApps { id: this.profile_id(), apps });
+            cx.subscribe(&apps_input, |this, input, _: &Submitted, cx| {
+                let text = input.read(cx).text().to_string();
+                this.add_profile_app(&text, cx);
             }),
         ];
         let mut view = Self {
@@ -204,6 +268,7 @@ impl DeckStudio {
             fifine_running: false,
             obs: Default::default(),
             devices: Vec::new(),
+            firmware: None,
             plugins: Vec::new(),
             plugin_port: 0,
             inspector: None,
@@ -212,12 +277,17 @@ impl DeckStudio {
             obs_password,
             obs_password_visible: false,
             autostart: winsys::autostart_enabled(),
+            autostart_editor: winsys::autostart_shows_editor(),
+            fifine_prompt: winsys::fifine_prompt_enabled(),
+            backups: Self::scan_backups(),
             log: VecDeque::new(),
             focus: cx.focus_handle(),
             side_tab: SideTab::Actions,
             inspector_tab: InspectorTab::Tap,
             search,
             icon_search,
+            plugin_search,
+            running_apps: Vec::new(),
             packs: None,
             pack_filter: None,
             importing: false,
@@ -227,6 +297,13 @@ impl DeckStudio {
             field_subscriptions: Vec::new(),
             recording: None,
             clipboard: None,
+            menu: None,
+            renaming: None,
+            pending_rename: None,
+            rename_input,
+            hold_open: false,
+            library_plugins: false,
+            expanded: std::collections::HashSet::new(),
             undo: Vec::new(),
             notice: None,
             notice_gen: 0,
@@ -253,6 +330,10 @@ impl DeckStudio {
     pub fn on_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             Event::Snapshot { snapshot } => {
+                if snapshot.library.language != self.snap.library.language {
+                    deckcore::i18n::apply(snapshot.library.language);
+                    self.retranslate_fields(cx);
+                }
                 let moved = snapshot.location != self.snap.location;
                 let profile_changed = snapshot.location.profile != self.snap.location.profile
                     || snapshot.library.profiles.len() != self.snap.library.profiles.len();
@@ -260,32 +341,36 @@ impl DeckStudio {
                 if profile_changed {
                     self.sync_profile_inputs(cx);
                 }
+                if let Some(i) = self.pending_rename.filter(|&i| i < self.snap.library.profiles.len()) {
+                    self.pending_rename = None;
+                    if self.menu.is_some_and(|(k, _)| k == MenuKind::Profiles) {
+                        self.start_rename(i, window, cx);
+                    }
+                }
                 if moved {
                     let sel = if self.snap.in_folder && self.selected == 0 { 1 } else { self.selected };
                     self.select(sel, cx);
                 }
             }
-            Event::Connected { serial, devices } => {
-                self.push_log("Deck conectado");
+            Event::Connected { serial, devices, firmware } => {
+                self.firmware = firmware;
+                self.push_log(tr("Deck conectado"));
                 self.link = Link::Online(serial);
                 self.devices = devices;
             }
             Event::Disconnected { fifine: true } => {
                 if !matches!(self.link, Link::Fifine) {
-                    self.push_log("O fifine Control Deck está usando o deck");
+                    self.push_log(tr("O fifine Control Deck está usando o deck"));
                 }
                 self.link = Link::Fifine;
             }
             Event::Disconnected { fifine: false } => {
-                self.push_log("Deck desconectado");
+                self.push_log(tr("Deck desconectado"));
                 self.link = Link::Searching;
             }
             Event::Key { index, down } => {
                 if let Some(h) = self.held.get_mut(index) {
                     *h = down;
-                }
-                if down {
-                    self.push_log(format!("Tecla {} pressionada", index + 1));
                 }
             }
             Event::Plugins { plugins, port } => {
@@ -294,17 +379,17 @@ impl DeckStudio {
             }
             Event::Obs { status } => {
                 if status.connected && !self.obs.connected {
-                    self.push_log(format!("OBS conectado (websocket {})", status.version));
+                    self.push_log(trf("OBS conectado (websocket {})", &[&status.version]));
                 }
                 self.obs = status;
             }
             Event::Fifine { running } => {
                 if running && !self.fifine_running {
-                    self.push_log("⚠ O fifine Control Deck está aberto e também controla o deck");
+                    self.push_log(tr("⚠ O fifine Control Deck está aberto e também controla o deck"));
                 }
                 self.fifine_running = running;
             }
-            Event::Log { message } => self.push_log(format!("⚠ {message}")),
+            Event::Log { message } => self.show_error(message, cx),
             Event::Focus => window.activate_window(),
             Event::Shutdown => cx.quit(),
         }
@@ -314,7 +399,7 @@ impl DeckStudio {
     /// The core died: show it while the editor restarts it.
     pub fn core_lost(&mut self, cx: &mut Context<Self>) {
         self.link = Link::CoreLost;
-        self.push_log("⚠ O núcleo parou; reiniciando…");
+        self.push_log(tr("⚠ O núcleo parou; reiniciando…"));
         cx.notify();
     }
 
@@ -326,14 +411,14 @@ impl DeckStudio {
         self.sync_profile_inputs(cx);
         let sel = if self.snap.in_folder && self.selected == 0 { 1 } else { self.selected };
         self.select(sel, cx);
-        self.push_log("Núcleo reiniciado");
+        self.push_log(tr("Núcleo reiniciado"));
         cx.notify();
     }
 
     fn close_fifine(&mut self, cx: &mut Context<Self>) {
         let closed = winsys::process::terminate(winsys::process::FIFINE_EXE);
         winsys::log::info(format!("closed {closed} fifine Control Deck process(es) at the user's request"));
-        self.push_log(if closed > 0 { "fifine Control Deck fechado; conectando ao deck…" } else { "O fifine Control Deck já estava fechado" });
+        self.push_log(if closed > 0 { tr("fifine Control Deck fechado; conectando ao deck…") } else { tr("O fifine Control Deck já estava fechado") });
         cx.notify();
     }
 
@@ -352,14 +437,39 @@ impl DeckStudio {
         self.snap.in_folder && k == 0
     }
 
+    /// Text fields keep their grey hint from when they were made: redo them after a
+    /// language change (the key fields are simply rebuilt).
+    fn retranslate_fields(&mut self, cx: &mut Context<Self>) {
+        let hints = [
+            (self.search.clone(), tr("Buscar ação…")),
+            (self.icon_search.clone(), tr("Buscar ícone…")),
+            (self.plugin_search.clone(), tr("Buscar plugin…")),
+            (self.profile_name_input.clone(), tr("Nome do perfil")),
+            (self.rename_input.clone(), tr("Nome do perfil")),
+            (self.apps_input.clone(), tr("programa.exe (ex.: obs64.exe)")),
+            (self.obs_password.clone(), tr("Senha do servidor WebSocket")),
+        ];
+        for (input, hint) in hints {
+            input.update(cx, |i, cx| i.set_placeholder(hint, cx));
+        }
+        if let Some(store) = &self.store {
+            store.search.update(cx, |i, cx| i.set_placeholder(tr("Buscar na loja…"), cx));
+        }
+        self.reset_fields();
+    }
+
     fn sync_profile_inputs(&mut self, cx: &mut Context<Self>) {
         let p = &self.snap.library.profiles[self.snap.location.profile];
         let (name, apps) = (p.name.clone(), p.apps.join(", "));
         self.profile_name_input.update(cx, |i, cx| i.set_text(name, cx));
-        self.apps_input.update(cx, |i, cx| i.set_text(apps, cx));
+        let _ = apps;
+        self.apps_input.update(cx, |i, cx| i.set_text("", cx));
     }
 
     fn select(&mut self, k: usize, cx: &mut Context<Self>) {
+        if k != self.selected {
+            self.hold_open = false;
+        }
         self.selected = k;
         self.recording = None;
         self.reset_fields();
@@ -444,17 +554,60 @@ impl DeckStudio {
         );
     }
 
+    /// "+ Ação ao segurar" was clicked: the next action picked in the list goes to "Ao segurar".
+    fn picking_hold(&self) -> bool {
+        self.hold_open && self.slot(self.selected).is_none_or(|s| s.hold.is_none())
+    }
+
     fn drop_behavior(&mut self, k: usize, behavior: Behavior, cx: &mut Context<Self>) {
         if self.is_back_key(k) {
             return;
         }
+        let to_hold = k == self.selected && self.picking_hold();
         let mut slot = self.slot(k).cloned().unwrap_or_default();
         let mut behavior = behavior;
-        self.plugin_defaults(&mut behavior, &mut slot);
-        slot.tap = Some(behavior);
+        if to_hold {
+            // Fresh plugin context only; the key's picture stays as it is.
+            let mut scratch = slot.clone();
+            self.plugin_defaults(&mut behavior, &mut scratch);
+        } else {
+            self.plugin_defaults(&mut behavior, &mut slot);
+        }
+        // "Trocar perfil" starts pointing at the next profile, when there is one.
+        if let Behavior::Navigate { nav: Nav::Profile { id } } = &mut behavior {
+            if id.is_empty() {
+                let profiles = &self.snap.library.profiles;
+                let next = (self.snap.location.profile + 1) % profiles.len();
+                if next != self.snap.location.profile {
+                    *id = profiles[next].id.clone();
+                }
+            }
+        }
+        // Like the StreamDock app: a plugin action opens its settings page right away, so the
+        // page can fill in its defaults (many plugins do nothing until it has run once).
+        let open_settings = match &behavior {
+            Behavior::Action { action: Action::Plugin { plugin, action, context, settings } } => {
+                let has_page = self
+                    .plugins
+                    .iter()
+                    .find(|p| p.uuid == *plugin)
+                    .and_then(|p| p.actions.iter().find(|a| a.uuid == *action))
+                    .is_some_and(|a| a.inspector.is_some());
+                has_page.then(|| (plugin.clone(), action.clone(), context.clone(), settings.clone()))
+            }
+            _ => None,
+        };
+        if to_hold {
+            slot.hold = Some(behavior);
+        } else {
+            slot.tap = Some(behavior);
+        }
         self.set_keys(vec![(k, Some(slot))], true, cx);
         self.select(k, cx);
         self.inspector_tab = InspectorTab::Tap;
+        if let Some((plugin, action, context, settings)) = open_settings {
+            self.open_inspector(plugin, action, context, settings, cx);
+        }
     }
 
     fn swap_keys(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
@@ -472,7 +625,7 @@ impl DeckStudio {
         }
         self.clipboard = self.slot(self.selected).cloned();
         if self.clipboard.is_some() {
-            self.push_log(format!("Tecla {} copiada", self.selected + 1));
+            self.push_log(trf("Tecla {} copiada", &[&(self.selected + 1)]));
             cx.notify();
         }
     }
@@ -481,7 +634,8 @@ impl DeckStudio {
         if self.record_instead("ctrl+v", cx) {
             return;
         }
-        if let Some(slot) = self.clipboard.clone() {
+        if let Some(mut slot) = self.clipboard.clone() {
+            slot.renew_plugin_contexts();
             self.set_keys(vec![(self.selected, Some(slot))], true, cx);
             self.reset_fields();
         }
@@ -493,6 +647,31 @@ impl DeckStudio {
         }
         self.set_keys(vec![(self.selected, None)], true, cx);
         self.reset_fields();
+    }
+
+    /// Ctrl+1…5 switch the side panel tabs.
+    fn switch_tab(&mut self, tab: SideTab, keys: &str, cx: &mut Context<Self>) {
+        if self.record_instead(keys, cx) {
+            return;
+        }
+        if tab == SideTab::Icons {
+            self.open_icons(cx);
+        } else {
+            self.side_tab = tab;
+            cx.notify();
+        }
+    }
+
+    /// Ctrl+F: search the action library.
+    fn find_action(&mut self, _: &FindAction, window: &mut Window, cx: &mut Context<Self>) {
+        if self.record_instead("ctrl+f", cx) {
+            return;
+        }
+        self.store_open = false;
+        self.side_tab = SideTab::Actions;
+        let focus = self.search.read(cx).focus_handle(cx);
+        window.focus(&focus);
+        cx.notify();
     }
 
     fn undo_edit(&mut self, _: &UndoEdit, _: &mut Window, cx: &mut Context<Self>) {
@@ -522,25 +701,46 @@ impl DeckStudio {
             Undo::Keys { keys, .. } => {
                 self.set_keys(keys, false, cx);
                 self.reset_fields();
-                self.show_notice("Alteração desfeita", false, cx);
+                self.show_notice(tr("Alteração desfeita"), false, cx);
             }
             Undo::Page { profile, index, page } => {
                 self.send(Edit::RestorePage { profile, index, page });
-                self.show_notice(format!("Página {} restaurada", index + 1), false, cx);
+                self.show_notice(trf("Página {} restaurada", &[&(index + 1)]), false, cx);
             }
             Undo::Profile { index, profile } => {
                 let name = profile.name.clone();
                 self.send(Edit::RestoreProfile { index, profile });
-                self.show_notice(format!("Perfil \"{name}\" restaurado"), false, cx);
+                self.show_notice(trf("Perfil \"{}\" restaurado", &[&name]), false, cx);
             }
         }
     }
 
     /// Shows a message under the deck for a few seconds.
+    /// Shows a problem under the deck (also kept in the event list). It stays until closed.
+    fn show_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let text: SharedString = text.into();
+        self.push_log(trf("⚠ {}", &[&text]));
+        self.notice_gen += 1;
+        self.notice = Some(Notice { text, undo: false, error: true });
+        cx.notify();
+    }
+
+    /// Reports a batch of results: one notice for the successes, an error for the failures.
+    fn report(&mut self, ok: Vec<String>, failed: Vec<String>, cx: &mut Context<Self>) {
+        for line in &ok {
+            self.push_log(line.clone());
+        }
+        if !failed.is_empty() {
+            self.show_error(failed.join(" · "), cx);
+        } else if !ok.is_empty() {
+            self.show_notice(ok.join(" · "), false, cx);
+        }
+    }
+
     fn show_notice(&mut self, text: impl Into<SharedString>, undo: bool, cx: &mut Context<Self>) {
         self.notice_gen += 1;
         let generation = self.notice_gen;
-        self.notice = Some(Notice { text: text.into(), undo });
+        self.notice = Some(Notice { text: text.into(), undo, error: false });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(NOTICE_SECS)).await;
             let _ = this.update(cx, |this, cx| {
@@ -567,9 +767,9 @@ impl DeckStudio {
         }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            &format!("Remover a página {}?", index + 1),
-            Some(&format!("{} nesta página {}. Você pode desfazer com Ctrl+Z.", teclas(used), if used == 1 { "será apagada" } else { "serão apagadas" })),
-            &["Remover página", "Cancelar"],
+            &trf("Remover a página {}?", &[&(index + 1)]),
+            Some(&format!("{} nesta página {}. Você pode desfazer com Ctrl+Z.", teclas(used), if used == 1 { tr("será apagada") } else { tr("serão apagadas") })),
+            &[tr("Remover página"), tr("Cancelar")],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -583,7 +783,7 @@ impl DeckStudio {
     fn do_remove_page(&mut self, profile: String, index: usize, page: deckcore::Page, cx: &mut Context<Self>) {
         self.push_undo(Undo::Page { profile, index, page });
         self.send(Edit::RemovePage);
-        self.show_notice(format!("Página {} removida", index + 1), true, cx);
+        self.show_notice(trf("Página {} removida", &[&(index + 1)]), true, cx);
     }
 
     /// Removes a profile after confirming (always: a profile is a lot of work).
@@ -595,14 +795,14 @@ impl DeckStudio {
         let detail = format!(
             "{} {} e {} serão apagadas. Você pode desfazer com Ctrl+Z.",
             pages,
-            if pages == 1 { "página" } else { "páginas" },
+            if pages == 1 { tr("página") } else { tr("páginas") },
             teclas(used)
         );
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            &format!("Remover o perfil \"{}\"?", profile.name),
+            &trf("Remover o perfil \"{}\"?", &[&profile.name]),
             Some(&detail),
-            &["Remover perfil", "Cancelar"],
+            &[tr("Remover perfil"), tr("Cancelar")],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -611,7 +811,7 @@ impl DeckStudio {
                     let name = profile.name.clone();
                     this.push_undo(Undo::Profile { index, profile });
                     this.send(Edit::RemoveProfile { id });
-                    this.show_notice(format!("Perfil \"{name}\" removido"), true, cx);
+                    this.show_notice(trf("Perfil \"{}\" removido", &[&name]), true, cx);
                 });
             }
         })
@@ -646,6 +846,13 @@ impl DeckStudio {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() && ev.keystroke.key == "escape" {
+            self.menu = None;
+            self.renaming = None;
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.recording.is_none() {
             // Grid navigation only when the deck itself has focus (not while typing in a field).
             if self.focus.is_focused(window) {
@@ -713,13 +920,47 @@ impl DeckStudio {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Usar imagem".into()),
+            prompt: Some(tr("Usar imagem").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 if let Some(path) = paths.into_iter().next() {
-                    let path = path.to_string_lossy().into_owned();
-                    let _ = this.update(cx, |this, cx| this.change_key(|s| s.appearance.icon = Some(path), true, cx));
+                    let _ = this.update(cx, |this, cx| {
+                        if !is_image(&path) {
+                            this.show_error(format!("{} não é uma imagem. Use PNG, JPG, GIF ou SVG.", file_name(&path)), cx);
+                            return;
+                        }
+                        let path = path.to_string_lossy().into_owned();
+                        this.change_key(|s| s.appearance.icon = Some(path), true, cx)
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Picture shown while an "Alternar" key is in its second state (e.g. mic off).
+    fn pick_alt_image(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Usar imagem").into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = this.update(cx, |this, cx| {
+                        if !is_image(&path) {
+                            this.show_error(format!("{} não é uma imagem. Use PNG, JPG, GIF ou SVG.", file_name(&path)), cx);
+                            return;
+                        }
+                        let path = path.to_string_lossy().into_owned();
+                        this.change_key(
+                            |s| {
+                                if let Some(Behavior::Toggle { alt, .. }) = &mut s.tap {
+                                    alt.icon = Some(path);
+                                }
+                            },
+                            true,
+                            cx,
+                        )
+                    });
                 }
             }
         })
@@ -731,7 +972,7 @@ impl DeckStudio {
             files: true,
             directories: true,
             multiple: false,
-            prompt: Some("Escolher".into()),
+            prompt: Some(tr("Escolher").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -751,90 +992,152 @@ impl DeckStudio {
 
     // ---------- layout ----------
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Our own title bar: the empty parts drag the window (double-click maximizes, Windows
+    /// snap works), the buttons on the right are the window's minimize / maximize / close.
+    fn header(&self, maximized: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let (dot, status): (u32, SharedString) = match &self.link {
             Link::Online(serial) => (
                 OK,
-                format!("AmpliGame D6{}", serial.as_ref().map(|s| format!(" · {s}")).unwrap_or_default()).into(),
+                trf("AmpliGame D6{}", &[&(serial.as_ref().map(|s| format!(" · {s}")).unwrap_or_default())]).into(),
             ),
-            Link::Searching => (WARN, "Procurando o deck…".into()),
-            Link::Fifine => (ERROR, "O fifine Control Deck está usando o deck".into()),
-            Link::CoreLost => (ERROR, "Reiniciando o núcleo…".into()),
+            Link::Searching => (WARN, tr("Procurando o deck…").into()),
+            Link::Fifine => (ERROR, tr("O fifine Control Deck está usando o deck").into()),
+            Link::CoreLost => (ERROR, tr("Reiniciando o núcleo…").into()),
         };
         let fifine = matches!(self.link, Link::Fifine) || self.fifine_running;
         let (dot, status) = if self.fifine_running && matches!(self.link, Link::Online(_)) {
-            (WARN, SharedString::from("O fifine Control Deck também está controlando o deck"))
+            (WARN, SharedString::from(tr("O fifine Control Deck também está controlando o deck")))
         } else {
             (dot, status)
         };
-        let mut profiles = div().flex().items_center().gap_2();
-        for (n, p) in self.snap.library.profiles.iter().enumerate() {
-            let id = p.id.clone();
-            let mut name = p.name.clone();
-            let auto = !p.apps.is_empty();
-            if auto {
-                name.push_str(" ⚡");
-            }
-            let help = if auto {
-                format!("Ativa sozinho quando {} estiver em foco", p.apps.join(", "))
-            } else {
-                "Clique para mostrar este perfil no deck".to_string()
-            };
-            profiles = profiles.child(
-                chip(("profile", n), name, n == self.snap.location.profile)
-                    .tooltip(tip(help))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SelectProfile { id: id.clone() }))),
-            );
-        }
-        profiles = profiles.child(
-            chip("profile-add", "+", false)
-                .tooltip(tip("Novo perfil"))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::AddProfile { name: String::new() }))),
-        );
+        let current = &self.snap.library.profiles[self.snap.location.profile];
+        let open = self.menu.is_some_and(|(k, _)| k == MenuKind::Profiles);
+        let auto_note = if self.snap.auto_switched {
+            Some(tr("⚡ trocado pelo app em foco"))
+        } else if !current.apps.is_empty() {
+            Some(tr("⚡ automático"))
+        } else {
+            None
+        };
+        let profiles = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .min_w_0()
+            .child(
+                div()
+                    .id("profile-menu")
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .max_w(px(320.))
+                    .px_3()
+                    .py_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(rgb(if open { ACCENT } else { BORDER }))
+                    .bg(rgb(SURFACE))
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(rgb(ACCENT)))
+                    .tooltip(tip(trf("Perfil no deck · {} no total", &[&(self.snap.library.profiles.len())])))
+                    .child(div().text_xs().text_color(rgb(MUTED)).flex_none().child(tr("Perfil")))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(current.name.clone()),
+                    )
+                    .child(crate::ui_icons::icon("chevron-down").size_3p5().flex_none().text_color(rgb(MUTED)))
+                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        this.menu = Some((MenuKind::Profiles, ev.position()));
+                        cx.notify()
+                    })),
+            )
+            .when_some(auto_note, |d, note| d.child(div().flex_none().text_xs().text_color(rgb(ACCENT)).child(note)));
+
+        // Windows caption buttons: same size and hover colours as the system ones.
+        let caption = |id: &'static str, icon: &'static str, area: gpui::WindowControlArea, close: bool| {
+            div()
+                .id(id)
+                .h_full()
+                .w(px(46.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .window_control_area(area)
+                .hover(move |s| if close { s.bg(rgb(0xc42b1c)) } else { s.bg(rgb(SURFACE_HI)) })
+                .child(crate::ui_icons::icon(icon).size_4().text_color(rgb(TEXT)))
+        };
+        let caption_buttons = div()
+            .flex_none()
+            .h_full()
+            .flex()
+            .child(caption("win-min", "win-min", gpui::WindowControlArea::Min, false).tooltip(tip(tr("Minimizar"))))
+            .child(
+                caption("win-max", if maximized { "win-restore" } else { "win-max" }, gpui::WindowControlArea::Max, false)
+                    .tooltip(tip(if maximized { tr("Restaurar") } else { tr("Maximizar") })),
+            )
+            .child(caption("win-close", "win-close", gpui::WindowControlArea::Close, true).tooltip(tip(tr("Fechar (o deck continua funcionando)"))));
 
         div()
+            .id("titlebar")
+            .window_control_area(gpui::WindowControlArea::Drag)
+            .h(px(48.))
+            .flex_none()
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
-            .px_5()
-            .py_3()
+            .pl_4()
+            .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(BORDER))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
-                    .gap_6()
+                    .gap_5()
                     .child(
                         div()
+                            .flex_none()
                             .flex()
-                            .items_baseline()
+                            .items_center()
                             .gap_2()
-                            .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).child("Portfifine"))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child("Deck Studio")),
+                            .child(crate::ui_icons::icon("deck").size_5().text_color(rgb(ACCENT)))
+                            .child(div().text_base().font_weight(gpui::FontWeight::BOLD).child("Portfifine")),
                     )
                     .child(profiles),
             )
             .child(
                 div()
+                    .flex_none()
+                    .h_full()
                     .flex()
                     .items_center()
                     .gap_3()
                     .child(
                         div()
                             .id("saved")
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .tooltip(tip("Cada mudança é gravada na hora. Fechar a janela não perde nada."))
-                            .child(crate::ui_icons::icon("check").size_3().text_color(rgb(OK)))
-                            .child("Salvo automaticamente"),
+                            .occlude()
+                            .p_1p5()
+                            .rounded_md()
+                            .hover(|s| s.bg(rgb(SURFACE)))
+                            .tooltip(tip(tr("Salvo automaticamente: cada mudança é gravada na hora e fechar a janela não perde nada")))
+                            .child(crate::ui_icons::icon("save").size_4().text_color(rgb(OK))),
                     )
                     .child(
                 div()
+                    .id("deck-status")
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -847,62 +1150,144 @@ impl DeckStudio {
                     .child(status)
                     .when(fifine, |d| {
                         d.child(
-                            chip("close-fifine", "Fechar a Fifine", true)
+                            chip("close-fifine", tr("Fechar a Fifine"), true)
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_fifine(cx))),
                         )
                     }),
-                    ),
+                    )
+                    .child(div().w(px(4.)))
+                    .child(caption_buttons),
             )
     }
 
     fn breadcrumb(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let profile = &self.snap.library.profiles[self.snap.location.profile];
-        let pages = profile.pages.len();
-        let mut crumbs = div().flex().items_center().gap_2().text_sm().text_color(rgb(MUTED));
-        crumbs = crumbs.child(div().text_color(rgb(TEXT)).child(profile.name.clone()));
-        crumbs = crumbs.child("›").child(format!("Página {} de {}", self.snap.location.page + 1, pages));
+        let mut left = div().flex().items_center().gap_2().text_sm().text_color(rgb(MUTED));
         if self.snap.in_folder {
-            crumbs = crumbs.child("›").child(div().text_color(rgb(FOLDER)).child("Pasta"));
+            left = left
+                .child(
+                    chip("leave-folder", tr("← Sair da pasta"), false)
+                        .tooltip(tip(tr("Voltar (Esc)")))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::Navigate(Nav::Back)))),
+                )
+                .child(div().text_color(rgb(FOLDER)).child(tr("Dentro de uma pasta")));
         }
-        if self.snap.auto_switched {
-            crumbs = crumbs.child(div().ml_2().text_xs().text_color(rgb(ACCENT)).child("⚡ ativado pelo app em foco"));
-        }
-
-        let mut actions = div().flex().gap_2();
-        if self.snap.in_folder {
-            actions = actions.child(
-                chip("leave-folder", "← Sair da pasta", false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::Navigate(Nav::Back)))),
-            );
-        } else {
-            actions = actions
-                .child(nav_button("prev", "chevron-left").tooltip(tip("Página anterior (PgUp)")).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::Navigate(Nav::PreviousPage))),
-                ))
-                .child(nav_button("next", "chevron-right").tooltip(tip("Próxima página (PgDn)")).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::Navigate(Nav::NextPage))),
-                ))
-                .child(chip("page-add", "+ Página", false).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::AddPage))));
-            if pages > 1 {
-                actions = actions.child(
-                    chip("page-del", "Remover página", false)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.remove_page(window, cx))),
-                );
-            }
-        }
-        let has_bg = self.snap.background.is_some();
-        actions = actions.child(chip("page-bg", if has_bg { "Trocar fundo" } else { "Fundo da página…" }, false).on_click(
-            cx.listener(|this, _: &ClickEvent, _, cx| this.pick_background(cx)),
-        ));
-        if has_bg {
-            actions = actions.child(
-                chip("page-bg-del", "Sem fundo", false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::SetBackground(None)))),
-            );
-        }
+        let actions = div().flex().gap_2().child(
+            chip("page-menu", tr("Editar página"), self.menu.is_some_and(|(k, _)| k == MenuKind::Page))
+                .tooltip(tip(tr("Duplicar, mover, fundo da página e remover")))
+                .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                    this.menu = Some((MenuKind::Page, ev.position()));
+                    cx.notify()
+                })),
+        );
         let cols = deckcore::layout::grid(self.snap.library.rotation).0 as f32;
         let width = (keycap::SIZE * cols + (cols - 1.0) * 14.0 + 48.0).max(700.0);
-        div().flex().flex_wrap().gap_2().items_center().justify_between().w(px(width)).child(crumbs).child(actions)
+        div().flex().flex_wrap().gap_2().items_center().justify_between().w(px(width)).child(left).child(actions)
+    }
+
+    /// "‹ 1 … 4 5 6 … 20 › +" under the deck: numbers jump to a page, + adds one. With many
+    /// pages only the first, the last and the ones around the current page are shown.
+    fn page_dots(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let pages = self.snap.library.profiles[self.snap.location.profile].pages.len();
+        let current = self.snap.location.page;
+        let cols = deckcore::layout::grid(self.snap.library.rotation).0 as f32;
+        let width = keycap::SIZE * cols + (cols - 1.0) * 14.0 + 48.0;
+        let mut row = div().w(px(width)).flex().justify_center().items_center().gap_1();
+        if self.snap.in_folder {
+            return row.child(div().text_xs().text_color(rgb(MUTED)).child(tr("As páginas voltam ao sair da pasta")));
+        }
+        let pill = |id: SharedString, text: String, active: bool| {
+            div()
+                .id(id)
+                .min_w(px(26.))
+                .h(px(24.))
+                .px_2()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .text_xs()
+                .bg(rgb(if active { ACCENT } else { SURFACE }))
+                .text_color(rgb(if active { 0xffffff } else { MUTED }))
+                .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(TEXT)))
+                .child(text)
+        };
+        let arrow = |id: &'static str, icon: &'static str, enabled: bool| {
+            div()
+                .id(id)
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(SURFACE))))
+                .child(crate::ui_icons::icon(icon).size_3p5().text_color(rgb(if enabled { MUTED } else { BORDER })))
+        };
+        // Which page numbers to show: all of them up to 9, otherwise a window around the current one.
+        let shown: Vec<Option<usize>> = if pages <= 9 {
+            (0..pages).map(Some).collect()
+        } else {
+            let mut v = Vec::new();
+            let lo = current.saturating_sub(2).max(1);
+            let hi = (current + 2).min(pages - 2);
+            v.push(Some(0));
+            if lo > 1 {
+                v.push(None);
+            }
+            v.extend((lo..=hi).map(Some));
+            if hi < pages - 2 {
+                v.push(None);
+            }
+            v.push(Some(pages - 1));
+            v
+        };
+        if pages > 1 {
+            row = row.child(arrow("page-prev", "chevron-left", current > 0).tooltip(tip(tr("Página anterior (PgUp)"))).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, _| {
+                    if current > 0 {
+                        this.send(Edit::Navigate(Nav::Page { index: current - 1 }))
+                    }
+                },
+            )));
+        }
+        for (n, item) in shown.into_iter().enumerate() {
+            row = match item {
+                Some(i) => row.child(
+                    pill(SharedString::from(format!("page-dot-{i}")), format!("{}", i + 1), i == current)
+                        .tooltip(tip(trf("Página {} de {}", &[&(i + 1), &pages])))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::Navigate(Nav::Page { index: i })))),
+                ),
+                None => row.child(div().id(("page-gap", n)).px_1().text_xs().text_color(rgb(MUTED)).child("…")),
+            };
+        }
+        if pages > 1 {
+            row = row.child(arrow("page-next", "chevron-right", current + 1 < pages).tooltip(tip(tr("Próxima página (PgDn)"))).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, _| {
+                    if current + 1 < pages {
+                        this.send(Edit::Navigate(Nav::Page { index: current + 1 }))
+                    }
+                },
+            )));
+        }
+        row.child(
+            div()
+                .id("page-add")
+                .ml_1()
+                .h(px(24.))
+                .px_2()
+                .flex()
+                .items_center()
+                .gap_1()
+                .rounded_full()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(SURFACE)).text_color(rgb(TEXT)))
+                .tooltip(tip(tr("Nova página depois desta")))
+                .child(tr("+ Página"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::AddPage))),
+        )
     }
 
     fn deck(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -919,13 +1304,24 @@ impl DeckStudio {
                 let drag_text = slot
                     .map(|s| if s.appearance.title.is_empty() { s.tap.as_ref().map(edit::summary).unwrap_or_default() } else { s.appearance.title.clone() })
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| format!("Tecla {}", i + 1));
+                    .unwrap_or_else(|| trf("Tecla {}", &[&(i + 1)]));
 
                 let mut cell = div()
                     .id(("key", i))
                     .rounded_xl()
                     .cursor_pointer()
                     .child(keycap::keycap(face, slot, i, KeyState { selected: i == self.selected, held: self.held[i] }))
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, ev: &gpui::MouseDownEvent, window, cx| {
+                            window.focus(&this.focus);
+                            if !is_back {
+                                this.select(i, cx);
+                                this.menu = Some((MenuKind::Key(i), ev.position));
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                         window.focus(&this.focus);
                         if ev.click_count() >= 2 {
@@ -978,17 +1374,316 @@ impl DeckStudio {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Usar como fundo".into()),
+            prompt: Some(tr("Usar como fundo").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 if let Some(path) = paths.into_iter().next() {
-                    let path = path.to_string_lossy().into_owned();
-                    let _ = this.update(cx, |this, _| this.send(Edit::SetBackground(Some(path))));
+                    let _ = this.update(cx, |this, cx| {
+                        if !is_image(&path) {
+                            this.show_error(format!("{} não é uma imagem. Use PNG, JPG, GIF ou SVG.", file_name(&path)), cx);
+                            return;
+                        }
+                        this.send(Edit::SetBackground(Some(path.to_string_lossy().into_owned())))
+                    });
                 }
             }
         })
         .detach();
+    }
+
+    fn run_menu(&mut self, cmd: MenuCmd, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match cmd {
+            MenuCmd::Test(k) => self.send(Edit::Trigger(k)),
+            MenuCmd::Copy => self.copy_key(&CopyKey, window, cx),
+            MenuCmd::Paste => self.paste_key(&PasteKey, window, cx),
+            MenuCmd::Clear => self.delete_key(&DeleteKey, window, cx),
+            MenuCmd::DuplicatePage => {
+                self.send(Edit::DuplicatePage);
+                self.show_notice(tr("Página duplicada"), false, cx);
+            }
+            MenuCmd::MovePage(delta) => self.send(Edit::MovePage { delta }),
+            MenuCmd::RemovePage => self.remove_page(window, cx),
+            MenuCmd::Background => self.pick_background(cx),
+            MenuCmd::NoBackground => self.send(Edit::SetBackground(None)),
+            MenuCmd::Pack(n) => self.pack_filter = n,
+            MenuCmd::AddApp(i) => {
+                if let Some(name) = self.running_apps.get(i).cloned() {
+                    self.add_profile_app(&name, cx);
+                }
+            }
+            MenuCmd::ManageProfile => {
+                self.store_open = false;
+                self.side_tab = SideTab::Profile;
+                let focus = self.profile_name_input.read(cx).focus_handle(cx);
+                window.focus(&focus);
+            }
+        }
+        cx.notify();
+    }
+
+    fn start_rename(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.snap.library.profiles.get(i) else { return };
+        self.renaming = Some(p.id.clone());
+        let name = p.name.clone();
+        self.rename_input.update(cx, |input, cx| input.set_text(name, cx));
+        let focus = self.rename_input.read(cx).focus_handle(cx);
+        window.focus(&focus);
+        cx.notify();
+    }
+
+    fn finish_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.renaming.take() else { return };
+        let name = self.rename_input.read(cx).text().trim().to_string();
+        if !name.is_empty() {
+            self.send(Edit::RenameProfile { id, name });
+        }
+        cx.notify();
+    }
+
+    /// The profile menu: pick a profile, rename it in place (✎) or remove it (🗑).
+    fn profiles_menu(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let current = self.snap.location.profile;
+        let many = self.snap.library.profiles.len() > 1;
+        let mut list = div().id("profile-list").flex().flex_col().max_h(px(360.)).overflow_y_scroll();
+        for (i, p) in self.snap.library.profiles.iter().enumerate() {
+            if self.renaming.as_deref() == Some(p.id.as_str()) {
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_1()
+                        .py_1()
+                        .child(div().flex_1().min_w_0().child(self.rename_input.clone()))
+                        .child(
+                            div()
+                                .id("rename-ok")
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .bg(rgb(ACCENT))
+                                .text_color(rgb(0xffffff))
+                                .cursor_pointer()
+                                .child(tr("Salvar"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.finish_rename(cx))),
+                        ),
+                );
+                continue;
+            }
+            let id = p.id.clone();
+            let active = i == current;
+            let icon_btn = |name: &'static str, eid: SharedString, help: &'static str, danger: bool| {
+                div()
+                    .id(eid)
+                    .p_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(if danger { 0x3a1f22 } else { SURFACE })))
+                    .tooltip(tip(help))
+                    .child(crate::ui_icons::icon(name).size_3p5().text_color(rgb(MUTED)))
+            };
+            let mut row = div()
+                .id(("prof-row", i))
+                .flex()
+                .items_center()
+                .gap_2()
+                .pl_2()
+                .pr_1()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(ACCENT_BG)))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .child(if active { "✓" } else if !p.apps.is_empty() { "⚡" } else { "" }),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_sm()
+                        .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                        .child(p.name.clone()),
+                )
+                .child(icon_btn("pencil", SharedString::from(format!("prof-ren-{i}")), tr("Renomear"), false).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.start_rename(i, window, cx)
+                    },
+                )));
+            if many {
+                let del = id.clone();
+                row = row.child(icon_btn("trash", SharedString::from(format!("prof-del-{i}")), tr("Remover perfil"), true).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.menu = None;
+                        this.remove_profile(del.clone(), window, cx)
+                    },
+                )));
+            }
+            row = row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.menu = None;
+                this.renaming = None;
+                this.send(Edit::SelectProfile { id: id.clone() });
+                cx.notify()
+            }));
+            list = list.child(row);
+        }
+        let action = |eid: &'static str, icon: &'static str, label: &'static str| {
+            div()
+                .id(eid)
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1p5()
+                .rounded_md()
+                .text_sm()
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(ACCENT_BG)))
+                .child(crate::ui_icons::icon(icon).size_3p5().text_color(rgb(MUTED)))
+                .child(label)
+        };
+        div()
+            .id("profiles-menu")
+            .flex()
+            .flex_col()
+            .child(list)
+            .child(div().my_1().h(px(1.)).bg(rgb(BORDER)))
+            .child(action("prof-new", "layers", tr("Novo perfil")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.send(Edit::AddProfile { name: String::new() });
+                // The new profile is added last; rename it right away.
+                let i = this.snap.library.profiles.len();
+                this.menu = Some((MenuKind::Profiles, this.menu.map(|m| m.1).unwrap_or_default()));
+                this.pending_rename = Some(i);
+                cx.notify()
+            })))
+            .child(action("prof-config", "settings", tr("Configurar perfil…")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.run_menu(MenuCmd::ManageProfile, window, cx)
+            })))
+    }
+
+    /// The open context menu, drawn above everything at the click position.
+    fn menu_overlay(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (kind, at) = self.menu?;
+        // (label, right-hand text, enabled, command); a "—" label draws a separator.
+        let items: Vec<(SharedString, SharedString, bool, MenuCmd)> = match kind {
+            MenuKind::Key(k) => {
+                let slot = self.slot(k);
+                vec![
+                    (tr("Testar").into(), "".into(), slot.is_some_and(|s| s.tap.is_some()), MenuCmd::Test(k)),
+                    (tr("Copiar").into(), "Ctrl+C".into(), slot.is_some(), MenuCmd::Copy),
+                    (tr("Colar").into(), "Ctrl+V".into(), self.clipboard.is_some(), MenuCmd::Paste),
+                    (tr("Limpar tecla").into(), "Del".into(), slot.is_some(), MenuCmd::Clear),
+                ]
+            }
+            MenuKind::Profiles | MenuKind::Help => Vec::new(),
+            MenuKind::RunningApps => {
+                let current = &self.snap.library.profiles[self.snap.location.profile].apps;
+                if self.running_apps.is_empty() {
+                    vec![(tr("Nenhum programa com janela aberto").into(), "".into(), false, MenuCmd::AddApp(usize::MAX))]
+                } else {
+                    self.running_apps
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| {
+                            let added = current.contains(a);
+                            (a.clone().into(), if added { "✓".into() } else { "".into() }, !added, MenuCmd::AddApp(i))
+                        })
+                        .collect()
+                }
+            }
+            MenuKind::Packs => {
+                let packs = self.packs.as_deref().unwrap_or(&[]);
+                let total: usize = packs.iter().map(|p| p.icons.len()).sum();
+                let mark = |on: bool| -> SharedString { if on { "✓".into() } else { "".into() } };
+                let mut v: Vec<(SharedString, SharedString, bool, MenuCmd)> =
+                    vec![(trf("Todos os pacotes ({})", &[&total]).into(), mark(self.pack_filter.is_none()), true, MenuCmd::Pack(None))];
+                v.push(("—".into(), "".into(), false, MenuCmd::Pack(None)));
+                for (n, p) in packs.iter().enumerate() {
+                    v.push((format!("{} ({})", p.name, p.icons.len()).into(), mark(self.pack_filter == Some(n)), true, MenuCmd::Pack(Some(n))));
+                }
+                v
+            }
+            MenuKind::Page => {
+                let pages = self.snap.library.profiles[self.snap.location.profile].pages.len();
+                let page = self.snap.location.page;
+                let top = !self.snap.in_folder;
+                let has_bg = self.snap.background.is_some();
+                vec![
+                    (tr("Duplicar página").into(), "".into(), top, MenuCmd::DuplicatePage),
+                    (tr("Mover para a esquerda").into(), "".into(), top && page > 0, MenuCmd::MovePage(-1)),
+                    (tr("Mover para a direita").into(), "".into(), top && page + 1 < pages, MenuCmd::MovePage(1)),
+                    ((if has_bg { tr("Trocar fundo…") } else { tr("Fundo da página…") }).into(), "".into(), true, MenuCmd::Background),
+                    (tr("Tirar o fundo").into(), "".into(), has_bg, MenuCmd::NoBackground),
+                    (tr("Remover página…").into(), "".into(), top && pages > 1, MenuCmd::RemovePage),
+                ]
+            }
+        };
+        let mut list = div()
+            .id("menu")
+            .occlude()
+            .min_w(px(210.))
+            .max_w(px(320.))
+            .max_h(px(460.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_lg()
+            .bg(rgb(SURFACE_HI))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_lg()
+            .text_sm()
+            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                this.menu = None;
+                this.renaming = None;
+                cx.notify()
+            }));
+        if kind == MenuKind::Profiles {
+            list = list.min_w(px(260.)).child(self.profiles_menu(cx));
+        }
+        if kind == MenuKind::Help {
+            list = list.max_w(px(420.)).child(shortcuts_help());
+        }
+        for (n, (label, keys, enabled, cmd)) in items.into_iter().enumerate() {
+            if label.as_ref() == "—" {
+                list = list.child(div().my_1().h(px(1.)).bg(rgb(BORDER)));
+                continue;
+            }
+            let row = div()
+                .id(("menu-item", n))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_6()
+                .px_3()
+                .py_1p5()
+                .rounded_md()
+                .text_color(rgb(if enabled { TEXT } else { MUTED }))
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                .child(div().flex_none().text_xs().text_color(rgb(if keys.as_ref() == "✓" { ACCENT } else { MUTED })).child(keys));
+            list = list.child(if enabled {
+                row.cursor_pointer()
+                    .hover(|s| s.bg(rgb(ACCENT_BG)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.run_menu(cmd, window, cx)))
+            } else {
+                row.opacity(0.6)
+            });
+        }
+        Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1))
     }
 
     /// The message under the deck ("Página 2 removida · Desfazer").
@@ -1003,13 +1698,15 @@ impl DeckStudio {
                     .pl_4()
                     .pr_1()
                     .py_1()
+                    .max_w(px(760.))
                     .rounded_full()
                     .bg(rgb(SURFACE_HI))
                     .border_1()
-                    .border_color(rgb(BORDER))
+                    .border_color(rgb(if n.error { ERROR } else { BORDER }))
                     .shadow_lg()
                     .text_sm()
-                    .child(n.text.clone())
+                    .when(n.error, |d| d.child(crate::ui_icons::icon("x").size_3p5().flex_none().text_color(rgb(ERROR))))
+                    .child(div().min_w_0().child(n.text.clone()))
                     .when(n.undo, |d| {
                         d.child(
                             div()
@@ -1025,7 +1722,7 @@ impl DeckStudio {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(rgb(ACCENT_BG)))
                                 .child(crate::ui_icons::icon("undo").size_3p5().text_color(rgb(ACCENT)))
-                                .child("Desfazer")
+                                .child(tr("Desfazer"))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_last(cx))),
                         )
                     })
@@ -1055,29 +1752,32 @@ impl DeckStudio {
             .px_3()
             .border_b_1()
             .border_color(rgb(BORDER))
-            .child(tab("tab-actions", "Ações", self.side_tab == SideTab::Actions).px_2().on_click(
+            .child(tab("tab-actions", tr("Ações"), self.side_tab == SideTab::Actions).px_2().tooltip(tip(tr("Ações (Ctrl+1)"))).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.side_tab = SideTab::Actions;
                     cx.notify()
                 }),
             ))
-            .child(tab("tab-icons", "Ícones", self.side_tab == SideTab::Icons).px_2().on_click(
+            .child(tab("tab-icons", tr("Ícones"), self.side_tab == SideTab::Icons).px_2().tooltip(tip(tr("Ícones (Ctrl+2)"))).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| this.open_icons(cx)),
             ))
-            .child(tab("tab-plugins", "Plugins", self.side_tab == SideTab::Plugins).px_2().on_click(
+            .child(tab("tab-plugins", tr("Plugins"), self.side_tab == SideTab::Plugins).px_2().tooltip(tip(tr("Plugins (Ctrl+3)"))).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.side_tab = SideTab::Plugins;
                     cx.notify()
                 }),
             ))
-            .child(tab("tab-profile", "Perfil", self.side_tab == SideTab::Profile).px_2().on_click(
+            .child(tab("tab-profile", tr("Perfil"), self.side_tab == SideTab::Profile).px_2().tooltip(tip(tr("Perfil (Ctrl+4)"))).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.side_tab = SideTab::Profile;
                     cx.notify()
                 }),
             ))
-            .child(tab("tab-system", "Sistema", self.side_tab == SideTab::System).px_2().on_click(
+            .child(tab("tab-system", tr("Sistema"), self.side_tab == SideTab::System).px_2().tooltip(tip(tr("Sistema (Ctrl+5)"))).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.autostart = winsys::autostart_enabled();
+                    this.autostart_editor = winsys::autostart_shows_editor();
+                    this.fifine_prompt = winsys::fifine_prompt_enabled();
                     this.side_tab = SideTab::System;
                     cx.notify()
                 }),
@@ -1089,130 +1789,249 @@ impl DeckStudio {
             SideTab::Profile => self.profile_tab(cx).into_any_element(),
             SideTab::System => self.system_tab(cx).into_any_element(),
         };
+        let picking = self.side_tab == SideTab::Actions && self.picking_hold();
         panel()
             .w(px(360.))
             .flex_none()
+            .when(picking, |d| d.border_color(rgb(ACCENT)))
             .h_full()
             .flex()
             .flex_col()
             .overflow_hidden()
             .child(tabs)
-            .child(div().id("side-scroll").flex_1().min_h_0().overflow_y_scroll().p_4().child(body))
+            .child(div().id("side-scroll").flex_1().min_h_0().overflow_y_scroll().p_4().child(div().w_full().child(body)))
     }
 
     fn library(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.search.read(cx).text().to_string();
+        let q = query.trim().to_lowercase();
+        let searching = !q.is_empty();
         let entries: Vec<_> = catalog::entries().into_iter().filter(|e| catalog::matches(e, &query)).collect();
-        let mut col = div()
+        let plugins: Vec<(&deckcore::PluginInfo, Vec<&deckcore::PluginActionInfo>)> = self
+            .plugins
+            .iter()
+            .filter(|p| p.enabled && p.kind != deckcore::PluginKind::Unsupported)
+            .map(|p| {
+                let hit = p.name.to_lowercase().contains(&q);
+                let actions = p.actions.iter().filter(|a| !searching || hit || a.name.to_lowercase().contains(&q)).collect::<Vec<_>>();
+                (p, actions)
+            })
+            .filter(|(_, a)| !a.is_empty())
+            .collect();
+        let native_count = entries.len();
+        let plugin_count: usize = plugins.iter().map(|(_, a)| a.len()).sum();
+        let show_plugins = self.library_plugins;
+
+        // "Nativas | Plugins", like the Elgato app's "Keys | Plugins".
+        let segment = |id: &'static str, label: String, active: bool, to_plugins: bool| {
+            div()
+                .id(id)
+                .flex_1()
+                .flex()
+                .justify_center()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .bg(rgb(if active { SURFACE_HI } else { PANEL }))
+                .text_color(rgb(if active { TEXT } else { MUTED }))
+                .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(TEXT)))
+                .child(label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.library_plugins = to_plugins;
+                    cx.notify()
+                }))
+        };
+        let count = |n: usize| if searching { trf(" ({})", &[&n]) } else { String::new() };
+        let segments = div()
             .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.search.clone())
-            .child(hint("Arraste uma ação até uma tecla, ou clique para aplicar na tecla selecionada."));
-        if entries.is_empty() {
-            col = col.child(hint("Nenhuma ação encontrada."));
+            .gap_1()
+            .p_1()
+            .rounded_lg()
+            .bg(rgb(PANEL))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .child(segment("lib-native", format!("Nativas{}", count(native_count)), !show_plugins, false))
+            .child(segment("lib-plugins", format!("Plugins{}", count(plugin_count)), show_plugins, true));
+
+        let picking_hold = self.picking_hold();
+        let search = div().w_full().flex().child(div().flex_1().min_w_0().child(self.search.clone()));
+        let mut col = div().flex().flex_col().gap_3().child(search).child(segments);
+        col = if picking_hold {
+            col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(rgb(ACCENT_BG))
+                    .border_1()
+                    .border_color(rgb(ACCENT))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .child(trf("Clique na ação que a tecla {} faz ao segurar", &[&(self.selected + 1)])),
+                    )
+                    .child(
+                        div()
+                            .id("hold-pick-cancel")
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(TEXT)))
+                            .child(tr("Cancelar"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.hold_open = false;
+                                cx.notify()
+                            })),
+                    ),
+            )
+        } else {
+            col
+        };
+
+        // A collapsible group header.
+        // Group header like the fifine Control Deck list: chevron, icon, bold name.
+        let group_header = |key: String, icon: &'static str, title: String, n: usize, open: bool, cx: &mut Context<Self>| {
+            div()
+                .id(SharedString::from(format!("grp-{key}")))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_1()
+                .py_1p5()
+                .rounded_md()
+                .text_sm()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(TEXT))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(SURFACE)))
+                .child(crate::ui_icons::icon(if open { "chevron-down" } else { "chevron-right" }).size_3p5().flex_none().text_color(rgb(MUTED)))
+                .child(crate::ui_icons::icon(icon).size_5().flex_none().text_color(rgb(TEXT)))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                .child(div().flex_none().text_xs().font_weight(gpui::FontWeight::NORMAL).text_color(rgb(MUTED)).child(format!("{n}")))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if !this.expanded.remove(&key) {
+                        this.expanded.insert(key.clone());
+                    }
+                    cx.notify()
+                }))
+        };
+        // One compact row: icon + name; the description is the tooltip.
+        let row = |id: SharedString, icon: AnyElement, name: String, about: String, drag: LibraryDrag, behavior: Behavior, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_3()
+                .pl_7()
+                .pr_2()
+                .py_1p5()
+                .rounded_lg()
+                .cursor_grab()
+                .hover(|s| s.bg(rgb(SURFACE)))
+                .when(!about.is_empty(), |d| d.tooltip(tip(about)))
+                .child(div().size_6().flex_none().flex().items_center().justify_center().rounded_md().overflow_hidden().child(icon))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_sm().child(name))
+                .on_drag(drag, |d: &LibraryDrag, _, _, cx| cx.new(|_| DragPreview { text: d.name.clone() }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let k = this.selected;
+                    this.drop_behavior(k, behavior.clone(), cx)
+                }))
+        };
+
+        if !show_plugins {
+            if entries.is_empty() {
+                col = col.child(hint(if plugin_count > 0 {
+                    trf("Nenhuma ação nativa encontrada. Há {} em Plugins.", &[&plugin_count])
+                } else {
+                    tr("Nenhuma ação encontrada.").to_string()
+                }));
+            }
+            for category in Category::ALL {
+                let items: Vec<_> = entries.iter().filter(|e| e.category == category).collect();
+                if items.is_empty() {
+                    continue;
+                }
+                let key = format!("cat:{}", category.label());
+                let open = searching || self.expanded.contains(&key);
+                let mut group = div().flex().flex_col().child(group_header(key, category.icon(), category.label().to_string(), items.len(), open, cx));
+                if open {
+                    for (n, entry) in items.into_iter().enumerate() {
+                        let icon = crate::ui_icons::icon(catalog::icon(entry)).size_4().text_color(rgb(KEY_TEXT)).into_any_element();
+                        let drag = LibraryDrag { name: entry.name.into(), behavior: entry.behavior.clone() };
+                        group = group.child(row(
+                            SharedString::from(format!("lib-{}-{n}", category.label())),
+                            icon,
+                            entry.name.to_string(),
+                            entry.description.to_string(),
+                            drag,
+                            entry.behavior.clone(),
+                            cx,
+                        ));
+                    }
+                }
+                col = col.child(group);
+            }
+            return col;
         }
-        for category in Category::ALL {
-            let items: Vec<_> = entries.iter().filter(|e| e.category == category).collect();
-            if items.is_empty() {
-                continue;
-            }
-            let mut list = div().flex().flex_col().gap_1();
-            for (n, entry) in items.into_iter().enumerate() {
-                let drag = LibraryDrag { name: entry.name.into(), behavior: entry.behavior.clone() };
-                let behavior = entry.behavior.clone();
-                let accent = if category == Category::Spotify { SPOTIFY } else { ACCENT };
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("lib-{}-{n}", category.label())))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .cursor_grab()
-                        .hover(|s| s.bg(rgb(SURFACE)))
-                        .child(
-                            div()
-                                .size_7()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_md()
-                                .bg(rgb(SURFACE_HI))
-                                .child(crate::ui_icons::icon(catalog::icon(entry)).text_color(rgb(accent))),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(div().text_sm().child(entry.name))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(entry.description)),
-                        )
-                        .on_drag(drag, |d: &LibraryDrag, _, _, cx| cx.new(|_| DragPreview { text: d.name.clone() }))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            let k = this.selected;
-                            this.drop_behavior(k, behavior.clone(), cx)
-                        })),
-                );
-            }
-            col = col.child(section(category.label(), list));
+
+        // Plugin actions.
+        if self.plugins.iter().all(|p| !p.enabled || p.kind == deckcore::PluginKind::Unsupported) {
+            return col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_3()
+                    .child(hint(tr("Nenhum plugin ativo. Plugins trazem ações de outros programas (Discord, OBS, VS Code…).")))
+                    .child(store_button("lib-store").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_store(crate::store::Kind::Plugins, cx)))),
+            );
         }
-        // Actions of the enabled plugins.
-        for plugin in self.plugins.iter().filter(|p| p.enabled && p.kind != deckcore::PluginKind::Unsupported) {
-            let q = query.trim().to_lowercase();
-            let actions: Vec<_> = plugin
-                .actions
-                .iter()
-                .filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q) || plugin.name.to_lowercase().contains(&q))
-                .collect();
-            if actions.is_empty() {
-                continue;
+        if plugins.is_empty() {
+            col = col.child(hint(if native_count > 0 {
+                trf("Nenhuma ação de plugin encontrada. Há {} em Nativas.", &[&native_count])
+            } else {
+                tr("Nenhuma ação encontrada.").to_string()
+            }));
+        }
+        for (plugin, actions) in plugins {
+            let key = format!("plug:{}", plugin.uuid);
+            let open = searching || self.expanded.contains(&key);
+            let mut group = div().flex().flex_col().child(group_header(key, "layers", plugin.name.clone(), actions.len(), open, cx));
+            if open {
+                for (n, a) in actions.into_iter().enumerate() {
+                    let behavior = Behavior::Action {
+                        action: Action::Plugin {
+                            plugin: plugin.uuid.clone(),
+                            action: a.uuid.clone(),
+                            context: deckcore::plugin::new_context(),
+                            settings: "{}".into(),
+                        },
+                    };
+                    let drag = LibraryDrag { name: a.name.clone(), behavior: behavior.clone() };
+                    let icon = match a.image.clone().or_else(|| plugin.icon.clone()) {
+                        Some(path) => gpui::img(std::path::PathBuf::from(path)).size_full().object_fit(gpui::ObjectFit::Contain).into_any_element(),
+                        None => crate::ui_icons::icon("layers").size_3p5().text_color(rgb(MUTED)).into_any_element(),
+                    };
+                    group = group.child(row(
+                        SharedString::from(format!("plug-{}-{n}", plugin.uuid)),
+                        icon,
+                        a.name.clone(),
+                        a.tooltip.clone(),
+                        drag,
+                        behavior,
+                        cx,
+                    ));
+                }
             }
-            let mut list = div().flex().flex_col().gap_1();
-            for (n, a) in actions.into_iter().enumerate() {
-                let behavior = Behavior::Action {
-                    action: Action::Plugin {
-                        plugin: plugin.uuid.clone(),
-                        action: a.uuid.clone(),
-                        context: deckcore::plugin::new_context(),
-                        settings: "{}".into(),
-                    },
-                };
-                let drag = LibraryDrag { name: a.name.clone(), behavior: behavior.clone() };
-                let icon = a.image.clone().or_else(|| plugin.icon.clone());
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("plug-{}-{n}", plugin.uuid)))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .cursor_grab()
-                        .hover(|s| s.bg(rgb(SURFACE)))
-                        .child(
-                            div().size_7().rounded_md().overflow_hidden().bg(rgb(SURFACE_HI)).when_some(icon, |d, path| {
-                                d.child(gpui::img(std::path::PathBuf::from(path)).size_full().object_fit(gpui::ObjectFit::Contain))
-                            }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(div().text_sm().child(a.name.clone()))
-                                .when(!a.tooltip.is_empty(), |d| d.child(div().text_xs().text_color(rgb(MUTED)).child(a.tooltip.clone()))),
-                        )
-                        .on_drag(drag, |d: &LibraryDrag, _, _, cx| cx.new(|_| DragPreview { text: d.name.clone() }))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            let k = this.selected;
-                            this.drop_behavior(k, behavior.clone(), cx)
-                        })),
-                );
-            }
-            col = col.child(section(format!("Plugin · {}", plugin.name), list));
+            col = col.child(group);
         }
         col
     }
@@ -1243,25 +2062,37 @@ impl DeckStudio {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().flex_1().min_w_0().child(hint("Plugins do Stream Deck / StreamDock. As ações aparecem na aba Ações.")))
+                    .child(div().flex_1().min_w_0().child(self.plugin_search.clone()))
                     .child(
                         div()
                             .flex()
                             .flex_none()
                             .gap_2()
                             .child(store_button("store-plugins").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_store(crate::store::Kind::Plugins, cx))))
-                            .child(button("install-plugin", "Arquivo…").tooltip(tip("Instalar um arquivo .streamDeckPlugin")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.install_plugin(cx)))),
+                            .child(button("install-plugin", tr("Arquivo…")).tooltip(tip(tr("Instalar um arquivo .streamDeckPlugin"))).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.install_plugin(cx)))),
                     ),
             );
         if self.plugins.is_empty() {
-            return col.child(hint("Nenhum plugin encontrado. Instale um arquivo .streamDeckPlugin."));
+            return col.child(hint(tr("Nenhum plugin instalado. Pegue um na Loja ou instale um arquivo .streamDeckPlugin.")));
         }
-        for (n, p) in self.plugins.iter().enumerate() {
-            let source = match p.source {
-                deckcore::PluginSource::Portfifine => "Portfifine",
-                deckcore::PluginSource::Fifine => "Fifine",
-                deckcore::PluginSource::Elgato => "Elgato",
-            };
+        let active = self.plugins.iter().filter(|p| p.enabled).count();
+        col = col.child(label(format!("{} instalados · {active} ativos", self.plugins.len()).to_uppercase()));
+        let q = self.plugin_search.read(cx).text().trim().to_lowercase();
+        let found: Vec<(usize, &deckcore::PluginInfo)> = self
+            .plugins
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                q.is_empty()
+                    || p.name.to_lowercase().contains(&q)
+                    || p.author.to_lowercase().contains(&q)
+                    || p.actions.iter().any(|a| a.name.to_lowercase().contains(&q))
+            })
+            .collect();
+        if found.is_empty() {
+            col = col.child(hint(tr("Nenhum plugin encontrado.")));
+        }
+        for (n, p) in found {
             let color = match p.status.as_str() {
                 "Rodando" => OK,
                 "Iniciando…" | "Desativado" | "Parado" => MUTED,
@@ -1269,32 +2100,30 @@ impl DeckStudio {
             };
             let (uuid, enabled) = (p.uuid.clone(), p.enabled);
             let mut buttons = div().flex().items_center().justify_between().gap_2().pt_1().child(
-                switch(("plug-toggle", n), "Ativado", enabled).on_click(cx.listener(
+                switch(("plug-toggle", n), tr("Ativado"), enabled).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, _| this.send(Edit::SetPluginEnabled { plugin: uuid.clone(), enabled: !enabled }),
                 )),
             );
-            if p.source == deckcore::PluginSource::Portfifine {
-                let (uuid, name) = (p.uuid.clone(), p.name.clone());
-                buttons = buttons.child(
-                    div()
-                        .id(("plug-remove", n))
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(rgb(ERROR)))
-                        .child("Desinstalar…")
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.confirm_uninstall(uuid.clone(), name.clone(), window, cx))),
-                );
-            }
+            let (uuid, name) = (p.uuid.clone(), p.name.clone());
+            buttons = buttons.child(
+                div()
+                    .id(("plug-remove", n))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(ERROR)))
+                    .child(tr("Desinstalar…"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.confirm_uninstall(uuid.clone(), name.clone(), window, cx))),
+            );
             let author = p.author.replace(';', ", ");
             let count = match p.actions.len() {
-                1 => "1 ação".to_string(),
-                n => format!("{n} ações"),
+                1 => tr("1 ação").to_string(),
+                n => trf("{} ações", &[&n]),
             };
             let meta = if author.trim().is_empty() {
-                format!("v{} · {count} · {source}", p.version)
+                trf("v{} · {}", &[&p.version, &count])
             } else {
-                format!("por {author} · v{} · {count} · {source}", p.version)
+                trf("por {} · v{} · {}", &[&author, &p.version, &count])
             };
             col = col.child(
                 div()
@@ -1332,30 +2161,35 @@ impl DeckStudio {
                                     .justify_between()
                                     .gap_2()
                                     .child(div().min_w_0().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(p.name.clone()))
-                                    .child(div().flex_none().child(status(color, p.status.clone()))),
+                                    .child(div().flex_none().child(status(color, deckcore::i18n::tr_dyn(&p.status)))),
                             )
                             .child(hint(meta))
                             .child(buttons),
                     ),
             );
         }
-        col.child(hint("Plugins da Fifine são usados direto da pasta dela: aqui você só ativa ou desativa. Para remover, use o app da Fifine."))
+        col
     }
 
     fn install_plugin(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Instalar".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr("Instalar").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
-            let results: Vec<_> = paths.iter().map(|p| (p.clone(), crate::plugin_install::install(p))).collect();
+            let _ = this.update(cx, |this, cx| this.show_notice(tr("Instalando…"), false, cx));
+            let results = cx
+                .background_executor()
+                .spawn(async move { paths.iter().map(|p| (file_name(p), crate::plugin_install::install(p))).collect::<Vec<_>>() })
+                .await;
             let _ = this.update(cx, |this, cx| {
-                for (path, r) in results {
+                let (mut ok, mut failed) = (Vec::new(), Vec::new());
+                for (name, r) in results {
                     match r {
-                        Ok(folder) => this.push_log(format!("Plugin instalado: {folder}")),
-                        Err(e) => this.push_log(format!("⚠ {}: {e}", path.display())),
+                        Ok(folder) => ok.push(trf("Plugin {} instalado: as ações já estão na biblioteca", &[&(folder.trim_end_matches(".sdPlugin"))])),
+                        Err(e) => failed.push(format!("{name}: {e}")),
                     }
                 }
                 this.send(Edit::ReloadPlugins);
-                cx.notify();
+                this.report(ok, failed, cx);
             });
         })
         .detach();
@@ -1364,9 +2198,9 @@ impl DeckStudio {
     fn confirm_uninstall(&mut self, uuid: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            &format!("Desinstalar o plugin \"{name}\"?"),
-            Some("As teclas que usam este plugin ficam sem ação até ele ser instalado de novo."),
-            &["Desinstalar", "Cancelar"],
+            &trf("Desinstalar o plugin \"{}\"?", &[&name]),
+            Some(tr("As teclas que usam este plugin ficam sem ação até ele ser instalado de novo.")),
+            &[tr("Desinstalar"), tr("Cancelar")],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -1389,7 +2223,7 @@ impl DeckStudio {
         let k = self.selected;
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_else(|_| serde_json::json!({}));
         let app_info = serde_json::json!({
-            "application": {"font": "Segoe UI", "language": "pt", "platform": "windows", "platformVersion": "10.0", "version": "6.5.0"},
+            "application": {"font": "Segoe UI", "language": deckcore::i18n::current().code(), "platform": "windows", "platformVersion": "10.0", "version": "6.5.0"},
             "plugin": {"uuid": info.uuid, "version": info.version},
             "devicePixelRatio": 1,
             "colors": {"highlightColor": "#007AFFFF", "mouseDownColor": "#2EA8FFFF", "buttonPressedBackgroundColor": "#303030FF"},
@@ -1406,7 +2240,7 @@ impl DeckStudio {
             .spawn()
         {
             Ok(child) => self.inspector = Some(child),
-            Err(e) => self.push_log(format!("⚠ Não foi possível abrir a configuração do plugin: {e}")),
+            Err(e) => self.show_error(trf("Não foi possível abrir a configuração do plugin: {}", &[&e]), cx),
         }
         cx.notify();
     }
@@ -1434,7 +2268,7 @@ impl DeckStudio {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Importar".into()),
+            prompt: Some(tr("Importar").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -1448,15 +2282,46 @@ impl DeckStudio {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.importing = false;
+                let (mut ok, mut failed) = (Vec::new(), Vec::new());
                 for r in results {
                     match r {
-                        Ok(name) => this.push_log(format!("Pacote de ícones \"{name}\" importado")),
-                        Err(e) => this.push_log(format!("⚠ Pacote não importado: {e}")),
+                        Ok(name) => ok.push(trf("Pacote \"{}\" importado", &[&name])),
+                        Err(e) => failed.push(trf("Pacote não importado: {}", &[&e])),
                     }
                 }
                 this.packs = Some(icons::scan());
                 this.pack_filter = None;
-                cx.notify();
+                this.report(ok, failed, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_remove_pack(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pack) = self.packs.as_ref().and_then(|p| p.get(n)) else { return };
+        let (name, dir) = (pack.name.clone(), pack.dir.clone());
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            &trf("Remover o pacote \"{}\"?", &[&name]),
+            Some(tr("As teclas que usam ícones dele ficam sem imagem. Dá para instalar de novo pela Loja.")),
+            &[tr("Remover"), tr("Cancelar")],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                let pack = this.packs.as_ref().and_then(|p| p.iter().find(|p| p.dir == dir));
+                match pack.map(icons::remove) {
+                    Some(Ok(())) => {
+                        this.packs = Some(icons::scan());
+                        this.pack_filter = None;
+                        this.show_notice(trf("Pacote \"{}\" removido", &[&name]), false, cx);
+                    }
+                    Some(Err(e)) => this.show_error(trf("Não foi possível remover \"{}\": {}", &[&name, &e]), cx),
+                    None => {}
+                }
             });
         })
         .detach();
@@ -1466,22 +2331,34 @@ impl DeckStudio {
         let query = self.icon_search.read(cx).text().trim().to_lowercase();
         let packs = self.packs.as_deref().unwrap_or(&[]);
 
-        let mut filters = div().flex().flex_wrap().gap_2();
-        filters = filters.child(chip("pack-all", "Todos", self.pack_filter.is_none()).on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
-                this.pack_filter = None;
+        // Which pack: a dropdown instead of a row of chips that never fits.
+        let total_icons: usize = packs.iter().map(|p| p.icons.len()).sum();
+        let current = match self.pack_filter.and_then(|n| packs.get(n)) {
+            Some(p) => format!("{} ({})", p.name, p.icons.len()),
+            None => trf("Todos os pacotes ({})", &[&total_icons]),
+        };
+        let open = self.menu.is_some_and(|(k, _)| k == MenuKind::Packs);
+        let filters = div()
+            .id("pack-menu")
+            .w_full()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(if open { ACCENT } else { BORDER }))
+            .bg(rgb(SURFACE))
+            .cursor_pointer()
+            .hover(|s| s.border_color(rgb(ACCENT)))
+            .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(tr("Pacote")))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_sm().child(current))
+            .child(crate::ui_icons::icon("chevron-down").size_3p5().flex_none().text_color(rgb(MUTED)))
+            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                this.menu = Some((MenuKind::Packs, ev.position()));
                 cx.notify()
-            },
-        )));
-        for (n, pack) in packs.iter().enumerate() {
-            filters = filters.child(
-                chip(("pack", n), format!("{} ({})", pack.name, pack.icons.len()), self.pack_filter == Some(n))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.pack_filter = Some(n);
-                        cx.notify()
-                    })),
-            );
-        }
+            }));
 
         // Best matches first; with no search, keep the pack order.
         let words = icons::query_words(&query);
@@ -1496,90 +2373,146 @@ impl DeckStudio {
             matching.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
         }
         let total = matching.len();
-        let mut grid = div().flex().flex_wrap().gap_2();
-        for (n, (_, icon)) in matching.into_iter().take(MAX_ICONS_SHOWN).enumerate() {
+        // The key's current picture is outlined in the grid.
+        let current_icon = self.slot(self.selected).and_then(|s| s.appearance.icon.clone());
+        let mut tile_id = 0usize;
+        let mut tile = |icon: &icons::Icon, cx: &mut Context<Self>| {
             let path = icon.path.to_string_lossy().into_owned();
+            let in_use = current_icon.as_deref() == Some(path.as_str());
             let drag = IconDrag { path: path.clone(), name: icon.name.clone() };
-            grid = grid.child(
-                div()
-                    .id(("icon", n))
-                    .w(px(64.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .p_1()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(PANEL))
-                    .cursor_grab()
-                    .hover(|s| s.border_color(rgb(ACCENT)).bg(rgb(SURFACE)))
-                    .child(
-                        div()
-                            .size(px(54.))
-                            .rounded_md()
-                            .overflow_hidden()
-                            .bg(rgb(SURFACE))
-                            .child(gpui::img(icon.path.clone()).size_full().object_fit(gpui::ObjectFit::Contain)),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(26.))
-                            .overflow_hidden()
-                            .text_center()
-                            .text_color(rgb(MUTED))
-                            .text_size(px(10.))
-                            .line_height(px(13.))
-                            .child(icon.name.clone()),
-                    )
-                    .on_drag(drag, |d: &IconDrag, _, _, cx| cx.new(|_| DragPreview { text: d.name.clone() }))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let k = this.selected;
-                        this.set_icon(k, path.clone(), cx)
-                    })),
-            );
-        }
-
-        let import_label = if self.importing { "Importando…" } else { "Arquivo…" };
-        let mut col = div().flex().flex_col().gap_4().child(self.icon_search.clone()).child(
+            tile_id += 1;
             div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(div().flex_1().min_w_0().child(hint("Clique para aplicar na tecla selecionada ou arraste até uma tecla.")))
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap_2()
-                        .child(store_button("store-icons").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_store(crate::store::Kind::Icons, cx))))
-                        .child(button("import-pack", import_label).tooltip(tip("Importar um arquivo .streamDeckIconPack")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .id(("icon", tile_id))
+                .size(px(56.))
+                .flex_none()
+                .p_1p5()
+                .rounded_lg()
+                .bg(rgb(SURFACE))
+                .border_2()
+                .border_color(rgb(if in_use { ACCENT } else { SURFACE }))
+                .cursor_grab()
+                .hover(|s| s.border_color(rgb(ACCENT)).bg(rgb(SURFACE_HI)))
+                .tooltip(tip(if in_use { format!("{} · na tecla agora", icon.name) } else { icon.name.clone() }))
+                .child(gpui::img(icon.path.clone()).size_full().object_fit(gpui::ObjectFit::Contain))
+                .on_drag(drag, |d: &IconDrag, _, _, cx| cx.new(|_| DragPreview { text: d.name.clone() }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let k = this.selected;
+                    this.set_icon(k, path.clone(), cx)
+                }))
+        };
+        let grid = || div().flex().flex_wrap().gap(px(6.));
+
+        // Search on its own line (it needs the width); below it the pack and the add buttons.
+        let import_label = if self.importing { tr("Importando…") } else { tr("Arquivo…") };
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.icon_search.clone())))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(filters))
+                    .child(store_button("store-icons").flex_none().tooltip(tip(tr("Baixar pacotes de ícones"))).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_store(crate::store::Kind::Icons, cx)),
+                    ))
+                    .child(button("import-pack", import_label).flex_none().tooltip(tip(tr("Importar um arquivo .streamDeckIconPack"))).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
                             if !this.importing {
                                 this.import_pack(cx)
                             }
-                        }))),
+                        }),
+                    )),
+            );
+        if let Some(pack) = self.pack_filter.and_then(|n| packs.get(n)).filter(|p| p.removable()) {
+            let name = pack.name.clone();
+            let n = self.pack_filter.unwrap_or(0);
+            col = col.child(
+                div().flex().justify_end().child(
+                    div()
+                        .id("pack-remove")
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(rgb(ERROR)))
+                        .child(trf("Remover \"{}\"…", &[&name]))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.confirm_remove_pack(n, window, cx))),
                 ),
-        );
+            );
+        }
         if packs.is_empty() {
             return col.child(hint(
-                "Nenhum pacote ainda. Pegue um na Loja ou importe um arquivo .streamDeckIconPack (os do Marketplace da Elgato funcionam).",
+                tr("Nenhum pacote ainda. Pegue um na Loja ou importe um arquivo .streamDeckIconPack (os do Marketplace da Elgato funcionam)."),
             ));
         }
-        col = col.child(filters).child(grid);
+
+        // Browsing everything: one short section per pack, each with "Ver todos".
+        if words.is_empty() && self.pack_filter.is_none() {
+            const PREVIEW: usize = 10;
+            for (n, pack) in packs.iter().enumerate() {
+                if pack.icons.is_empty() {
+                    continue;
+                }
+                let mut g = grid();
+                for icon in pack.icons.iter().take(PREVIEW) {
+                    g = g.child(tile(icon, cx));
+                }
+                let more = pack.icons.len() > PREVIEW;
+                col = col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .pt_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(pack.name.clone()))
+                                .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(format!("{}", pack.icons.len())))
+                                .when(more, |d| {
+                                    d.child(
+                                        div()
+                                            .id(("pack-all", n))
+                                            .flex_none()
+                                            .text_xs()
+                                            .text_color(rgb(ACCENT))
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(rgb(TEXT)))
+                                            .child(tr("Ver todos"))
+                                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                this.pack_filter = Some(n);
+                                                cx.notify()
+                                            })),
+                                    )
+                                }),
+                        )
+                        .child(g),
+                );
+            }
+            return col;
+        }
+
+        // A pack or a search: one grid.
+        let mut g = grid();
+        for (_, icon) in matching.into_iter().take(MAX_ICONS_SHOWN) {
+            g = g.child(tile(icon, cx));
+        }
+        col = col.child(g);
         if total > MAX_ICONS_SHOWN {
-            col = col.child(hint(format!("Mostrando {MAX_ICONS_SHOWN} de {total}. Busque para encontrar outros.")));
+            col = col.child(hint(trf("Mostrando {} de {}. Busque para achar outros.", &[&MAX_ICONS_SHOWN, &total])));
         } else if total == 0 {
-            col = col.child(hint("Nenhum ícone encontrado."));
+            col = col.child(hint(tr("Nenhum ícone encontrado.")));
         }
         col
     }
 
-
     fn import_profiles(&mut self, cx: &mut Context<Self>) {
-        self.push_log("Importando perfis…");
-        cx.notify();
+        self.show_notice(tr("Importando perfis…"), false, cx);
         cx.spawn(async move |this, cx| {
             let Ok(plugin_actions) = this.update(cx, |this, _| {
                 this.plugins
@@ -1592,56 +2525,246 @@ impl DeckStudio {
             let report = cx.background_executor().spawn(async move { crate::import::import_all(plugin_actions) }).await;
             let _ = this.update(cx, |this, cx| {
                 if report.profiles.is_empty() {
-                    this.push_log("Nenhum perfil da Fifine ou do Elgato encontrado");
+                    this.show_error(tr("Nenhum perfil da Fifine ou do Elgato encontrado neste PC"), cx);
+                    return;
                 }
+                let count = report.profiles.len();
                 for profile in report.profiles {
                     let keys: usize = profile.pages.iter().map(|p| p.keys.iter().flatten().count()).sum();
-                    this.push_log(format!("Perfil \"{}\" importado ({keys} teclas)", profile.name));
+                    this.push_log(trf("Perfil \"{}\" importado ({})", &[&profile.name, &(teclas(keys))]));
                     this.send(Edit::ImportProfile { profile });
                 }
                 if !report.unsupported.is_empty() {
-                    this.push_log(format!("⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}", report.unsupported.join(", ")));
+                    this.push_log(trf("⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}", &[&(report.unsupported.join(", "))]));
                 }
-                this.side_tab = SideTab::System; // the event log shows the result
-                cx.notify();
+                let extra = if report.unsupported.is_empty() {
+                    String::new()
+                } else {
+                    trf(" · {} sem equivalente (veja Sistema → Eventos)", &[&(teclas(report.unsupported.len()))])
+                };
+                let what = if count == 1 { tr("1 perfil importado").to_string() } else { trf("{} perfis importados", &[&count]) };
+                this.show_notice(format!("{what}{extra}"), false, cx);
             });
+        })
+        .detach();
+    }
+
+    /// Adds a program (file name or full path) to the current profile's auto-switch list.
+    fn add_profile_app(&mut self, text: &str, cx: &mut Context<Self>) {
+        let name = text.trim().rsplit(['\\', '/']).next().unwrap_or("").trim().to_lowercase();
+        if name.is_empty() {
+            return;
+        }
+        let name = if name.ends_with(".exe") { name } else { format!("{name}.exe") };
+        let mut apps = self.snap.library.profiles[self.snap.location.profile].apps.clone();
+        if !apps.contains(&name) {
+            apps.push(name);
+            self.send(Edit::SetProfileApps { id: self.profile_id(), apps });
+        }
+        self.apps_input.update(cx, |i, cx| i.set_text("", cx));
+        cx.notify();
+    }
+
+    fn pick_profile_app(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Escolher programa").into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                if let Some(path) = paths.into_iter().next() {
+                    let text = path.to_string_lossy().into_owned();
+                    let _ = this.update(cx, |this, cx| this.add_profile_app(&text, cx));
+                }
+            }
         })
         .detach();
     }
 
     fn profile_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let id = self.profile_id();
+        let profile = &self.snap.library.profiles[self.snap.location.profile];
         let is_default = self.snap.library.default_profile == id;
-        let mut buttons = div().flex().flex_wrap().gap_2();
-        if !is_default {
+        let count = self.snap.library.profiles.len();
+        let index = self.snap.location.profile;
+
+        let pages = profile.pages.len();
+        let keys: usize = profile.pages.iter().map(|p| p.keys.iter().flatten().count()).sum();
+        let summary = format!(
+            "{} · {}{}",
+            if pages == 1 { tr("1 página").to_string() } else { trf("{} páginas", &[&pages]) },
+            teclas(keys),
+            if self.snap.auto_switched { tr(" · trocado agora pelo app em foco") } else { "" }
+        );
+
+        // Start-up profile.
+        let start = {
             let id = id.clone();
-            buttons = buttons.child(button("default", "Usar ao iniciar").on_click(
-                cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetDefaultProfile { id: id.clone() })),
-            ));
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(hint(if is_default {
+                    tr("O deck mostra este perfil ao ligar. Para trocar, abra outro perfil e marque nele.")
+                } else {
+                    tr("Mostrar este perfil quando o deck liga.")
+                })))
+                .child(switch("profile-default", tr("Perfil inicial"), is_default).flex_none().on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, _| {
+                        if !is_default {
+                            this.send(Edit::SetDefaultProfile { id: id.clone() })
+                        }
+                    },
+                )))
+        };
+
+        // Auto-switch programs as removable chips.
+        let mut apps = div().flex().flex_wrap().gap_2();
+        for (n, app) in profile.apps.iter().enumerate() {
+            let (id, name) = (id.clone(), app.clone());
+            let rest: Vec<String> = profile.apps.iter().filter(|a| **a != name).cloned().collect();
+            apps = apps.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pl_3()
+                    .pr_1()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(rgb(SURFACE))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .text_sm()
+                    .child(app.clone())
+                    .child(
+                        div()
+                            .id(("app-del", n))
+                            .p_1()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(SURFACE_HI)))
+                            .tooltip(tip(tr("Tirar")))
+                            .child(crate::ui_icons::icon("x").size_3().text_color(rgb(MUTED)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                                this.send(Edit::SetProfileApps { id: id.clone(), apps: rest.clone() })
+                            })),
+                    ),
+            );
         }
-        if self.snap.library.profiles.len() > 1 {
-            buttons = buttons.child(button("remove-profile", "Remover perfil…").on_click(
-                cx.listener(move |this, _: &ClickEvent, window, cx| this.remove_profile(id.clone(), window, cx)),
-            ));
+        let open_apps = self.menu.is_some_and(|(k, _)| k == MenuKind::RunningApps);
+        let auto = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(hint(tr("Quando um destes programas estiver em foco, o deck troca para este perfil e volta ao sair dele.")))
+            .child(if profile.apps.is_empty() {
+                div().text_xs().text_color(rgb(MUTED)).child(tr("Nenhum programa: este perfil só muda quando você escolhe.")).into_any_element()
+            } else {
+                apps.into_any_element()
+            })
+            // The field gets its own line (beside buttons it gets squeezed).
+            .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.apps_input.clone())))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("app-running")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_3()
+                            .py_1p5()
+                            .rounded_lg()
+                            .text_sm()
+                            .bg(rgb(ACCENT_BG))
+                            .border_1()
+                            .border_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(SURFACE_HI)))
+                            .when(open_apps, |d| d.bg(rgb(SURFACE_HI)))
+                            .tooltip(tip(tr("Escolher entre os programas abertos agora")))
+                            .child(tr("Programas abertos"))
+                            .child(crate::ui_icons::icon("chevron-down").size_3p5().text_color(rgb(TEXT)))
+                            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                                this.running_apps = winsys::process::windowed_apps();
+                                this.menu = Some((MenuKind::RunningApps, ev.position()));
+                                cx.notify()
+                            })),
+                    )
+                    .child(button("app-add", tr("Adicionar")).tooltip(tip(tr("Adiciona o nome digitado (Enter também)"))).on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            let text = this.apps_input.read(cx).text().to_string();
+                            this.add_profile_app(&text, cx)
+                        },
+                    )))
+                    .child(button("app-pick", tr("Procurar .exe…")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_profile_app(cx)))),
+            );
+
+        // Organize.
+        let mut organize = div().flex().flex_wrap().gap_2();
+        {
+            let id = id.clone();
+            organize = organize.child(button("dup-profile", tr("Duplicar")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.send(Edit::DuplicateProfile { id: id.clone() });
+                this.show_notice(tr("Perfil duplicado"), false, cx);
+            })));
         }
+        if count > 1 {
+            for (icon, help, delta, ok) in [("chevron-left", tr("Mover para a esquerda"), -1, index > 0), ("chevron-right", tr("Mover para a direita"), 1, index + 1 < count)] {
+                let id = id.clone();
+                let b = div()
+                    .id(SharedString::from(format!("move-profile{delta}")))
+                    .px_2()
+                    .py_1p5()
+                    .rounded_lg()
+                    .bg(rgb(SURFACE))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .when(ok, |d| d.cursor_pointer().hover(|s| s.border_color(rgb(ACCENT))))
+                    .tooltip(tip(help))
+                    .child(crate::ui_icons::icon(icon).size_4().text_color(rgb(TEXT)));
+                organize = organize.child(if ok {
+                    b.on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::MoveProfile { id: id.clone(), delta })))
+                } else {
+                    b.opacity(0.4)
+                });
+            }
+            let id = id.clone();
+            organize = organize.child(
+                div()
+                    .id("remove-profile")
+                    .ml_auto()
+                    .px_2()
+                    .py_1p5()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(ERROR)))
+                    .child(tr("Remover…"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.remove_profile(id.clone(), window, cx))),
+            );
+        }
+
         div()
             .flex()
             .flex_col()
-            .gap_5()
-            .child(section("Nome", self.profile_name_input.clone()))
+            .gap_6()
             .child(section(
-                "Ativar automaticamente",
+                tr("Nome"),
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(self.apps_input.clone())
-                    .child(hint("Quando um destes programas estiver em foco, o deck muda para este perfil e volta ao sair. Separe por vírgula.")),
+                    .gap_3()
+                    .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.profile_name_input.clone())))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(summary))
+                    .child(start),
             ))
-            .when(is_default, |d| d.child(hint("Este é o perfil mostrado ao iniciar.")))
-            .child(buttons)
+            .child(section(tr("Troca automática"), auto))
+            .child(section(trf("Organizar · {} de {}", &[&(index + 1), &count]), organize))
             .child(section(
-                "Importar",
+                tr("Adicionar perfis"),
                 div()
                     .flex()
                     .flex_col()
@@ -1652,30 +2775,25 @@ impl DeckStudio {
                             .flex_wrap()
                             .gap_2()
                             .child(store_button("store-profiles").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_store(crate::store::Kind::Profiles, cx))))
-                            .child(button("import-profiles", "Importar da Fifine / Elgato").on_click(
+                            .child(button("import-profiles", tr("Da Fifine / Elgato")).tooltip(tip(tr("Traz os perfis do fifine Control Deck e do Elgato Stream Deck deste PC"))).on_click(
                                 cx.listener(|this, _: &ClickEvent, _, cx| this.import_profiles(cx)),
+                            ))
+                            .child(button("import-file", tr("Arquivo…")).tooltip(tip(tr("Um arquivo .portfifine exportado de outro PC"))).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| this.import_profile_file(cx)),
                             )),
                     )
-                    .child(hint("Loja: perfis prontos (Photoshop, Excel, Premiere…). Importar: traz os perfis do fifine Control Deck e do Elgato Stream Deck deste PC. Tudo entra como perfil novo; os originais não são alterados.")),
+                    .child(hint(tr("Tudo entra como perfil novo; nada do que você já tem é alterado."))),
             ))
             .child(section(
-                "Arquivo",
+                tr("Compartilhar"),
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(button("export-profile", "Exportar este perfil…").on_click(
-                                cx.listener(|this, _: &ClickEvent, _, cx| this.export_profile(cx)),
-                            ))
-                            .child(button("import-file", "Importar arquivo…").on_click(
-                                cx.listener(|this, _: &ClickEvent, _, cx| this.import_profile_file(cx)),
-                            )),
-                    )
-                    .child(hint("Um arquivo .portfifine leva o perfil com todas as imagens, GIFs e sons — para backup ou outro PC.")),
+                    .child(div().flex().child(button("export-profile", tr("Exportar este perfil…")).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.export_profile(cx)),
+                    )))
+                    .child(hint(tr("Gera um arquivo .portfifine com teclas, imagens, GIFs e sons: serve de backup ou para levar a outro PC."))),
             ))
     }
 
@@ -1690,14 +2808,12 @@ impl DeckStudio {
             if path.extension().is_none() {
                 path.set_extension(crate::profile_file::EXTENSION);
             }
-            let result = crate::profile_file::export(&profile, &path);
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(n) => this.push_log(format!("Perfil \"{}\" exportado ({n} arquivo(s)) para {}", profile.name, path.display())),
-                    Err(e) => this.push_log(format!("⚠ Não foi possível exportar: {e}")),
-                }
-                this.side_tab = SideTab::System;
-                cx.notify();
+            let name = profile.name.clone();
+            let shown = path.clone();
+            let result = cx.background_executor().spawn(async move { crate::profile_file::export(&profile, &path) }).await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(_) => this.report(vec![trf("Perfil \"{}\" exportado para {}", &[&name, &(shown.display())])], Vec::new(), cx),
+                Err(e) => this.show_error(trf("Não foi possível exportar: {}", &[&e]), cx),
             });
         })
         .detach();
@@ -1708,23 +2824,27 @@ impl DeckStudio {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Importar".into()),
+            prompt: Some(tr("Importar").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(root) = winsys::app_dir().map(|d| d.join("images")) else { return };
+            let results = cx
+                .background_executor()
+                .spawn(async move { paths.iter().map(|p| (file_name(p), crate::profile_file::import(p, &root))).collect::<Vec<_>>() })
+                .await;
             let _ = this.update(cx, |this, cx| {
-                for path in paths {
-                    match crate::profile_file::import(&path, &root) {
+                let (mut ok, mut failed) = (Vec::new(), Vec::new());
+                for (name, r) in results {
+                    match r {
                         Ok(profile) => {
-                            this.push_log(format!("Perfil \"{}\" importado", profile.name));
+                            ok.push(trf("Perfil \"{}\" importado e ativado", &[&profile.name]));
                             this.send(Edit::ImportProfile { profile });
                         }
-                        Err(e) => this.push_log(format!("⚠ {}: {e}", path.display())),
+                        Err(e) => failed.push(format!("{name}: {e}")),
                     }
                 }
-                this.side_tab = SideTab::System;
-                cx.notify();
+                this.report(ok, failed, cx);
             });
         })
         .detach();
@@ -1737,7 +2857,18 @@ impl DeckStudio {
         if settings.host.is_empty() {
             settings.host = "localhost".into();
         }
-        settings.port = self.obs_port.read(cx).text().trim().parse().unwrap_or(4455);
+        let port = self.obs_port.read(cx).text().trim().to_string();
+        settings.port = if port.is_empty() {
+            4455
+        } else {
+            match port.parse::<u16>() {
+                Ok(p) if p > 0 => p,
+                _ => {
+                    self.show_error(trf("A porta do OBS precisa ser um número entre 1 e 65535 (\"{}\" não é). O padrão é 4455.", &[&port]), cx);
+                    return;
+                }
+            }
+        };
         settings.password = self.obs_password.read(cx).text().to_string();
         self.snap.library.obs = settings.clone();
         self.send(Edit::SetObs(settings));
@@ -1747,11 +2878,11 @@ impl DeckStudio {
     fn obs_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let enabled = self.snap.library.obs.enabled;
         let (color, status): (u32, String) = if !enabled {
-            (MUTED, "Desligado".into())
+            (MUTED, tr("Desligado").into())
         } else if self.obs.connected {
-            (OK, format!("Conectado (obs-websocket {})", self.obs.version))
+            (OK, trf("Conectado (obs-websocket {})", &[&self.obs.version]))
         } else {
-            (ERROR, self.obs.error.clone().unwrap_or_else(|| "Conectando…".into()))
+            (ERROR, self.obs.error.clone().unwrap_or_else(|| tr("Conectando…").into()))
         };
         div()
             .flex()
@@ -1765,47 +2896,45 @@ impl DeckStudio {
                     .child(div().mt(px(7.)).size_2().flex_none().rounded_full().bg(rgb(color)))
                     .child(div().flex_1().min_w_0().text_sm().child(status)),
             )
-            .child(div().flex().gap_2().child(div().flex_1().child(self.obs_host.clone())).child(div().w(px(80.)).child(self.obs_port.clone())))
+            .child(field_row(tr("Endereço"), self.obs_host.clone()))
+            .child(field_row(tr("Porta"), self.obs_port.clone()))
+            .child(field_row(tr("Senha"), self.obs_password.clone()))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(self.obs_password.clone()))
-                    .child(
-                        div()
-                            .id("obs-reveal")
-                            .flex_none()
-                            .p_1p5()
-                            .rounded_md()
-                            .text_color(rgb(if self.obs_password_visible { ACCENT } else { MUTED }))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(rgb(SURFACE_HI)))
-                            .tooltip(tip(if self.obs_password_visible { "Ocultar a senha" } else { "Mostrar a senha" }))
-                            .child(crate::ui_icons::icon("eye").text_color(rgb(if self.obs_password_visible { ACCENT } else { MUTED })))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.obs_password_visible = !this.obs_password_visible;
-                                let masked = !this.obs_password_visible;
-                                this.obs_password.update(cx, |i, cx| {
-                                    i.set_masked(masked);
-                                    cx.notify()
-                                });
+                div().flex().justify_end().child(
+                    div()
+                        .id("obs-reveal")
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(rgb(TEXT)))
+                        .child(crate::ui_icons::icon("eye").size_3p5().text_color(rgb(if self.obs_password_visible { ACCENT } else { MUTED })))
+                        .child(if self.obs_password_visible { tr("Ocultar a senha") } else { tr("Mostrar a senha") })
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.obs_password_visible = !this.obs_password_visible;
+                            let masked = !this.obs_password_visible;
+                            this.obs_password.update(cx, |i, cx| {
+                                i.set_masked(masked);
                                 cx.notify()
-                            })),
-                    ),
+                            });
+                            cx.notify()
+                        })),
+                ),
             )
             .child(
                 div()
                     .flex()
                     .gap_2()
-                    .child(button("obs-connect", if enabled { "Salvar e reconectar" } else { "Conectar" }).on_click(
+                    .child(button("obs-connect", if enabled { tr("Salvar e reconectar") } else { tr("Conectar") }).on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| this.save_obs(true, cx)),
                     ))
                     .when(enabled, |d| {
-                        d.child(button("obs-off", "Desligar").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_obs(false, cx))))
+                        d.child(button("obs-off", tr("Desligar")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_obs(false, cx))))
                     }),
             )
-            .child(hint("No OBS: Ferramentas → Configurações do servidor WebSocket → ative e copie a senha. A senha fica salva só neste PC."))
+            .child(hint(tr("No OBS: Ferramentas → Configurações do servidor WebSocket → ative e copie a senha. Ela fica salva só neste PC.")))
     }
 
     fn device_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1813,13 +2942,49 @@ impl DeckStudio {
             Link::Online(Some(s)) => s.clone(),
             _ => "—".into(),
         };
+        let (dot, state) = match &self.link {
+            Link::Online(_) if self.fifine_running => (WARN, tr("Conectado, mas o app da Fifine também está aberto")),
+            Link::Online(_) => (OK, tr("Conectado")),
+            Link::Searching => (WARN, tr("Procurando… confira o cabo USB")),
+            Link::Fifine => (ERROR, tr("O app da Fifine está usando o deck")),
+            Link::CoreLost => (ERROR, tr("Reiniciando o núcleo…")),
+        };
+        let fifine = matches!(self.link, Link::Fifine) || self.fifine_running;
         let mut col = div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_sm().child("fifine AmpliGame D6"))
-            .child(hint(format!("Número de série: {serial}")))
-            .child(hint("Firmware: o D6 não informa a versão ao computador (só pelo app da Fifine)."));
+            .child(div().text_sm().child(tr("fifine AmpliGame D6")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().size_2().flex_none().rounded_full().bg(rgb(dot)))
+                    .child(div().flex_1().min_w_0().text_sm().child(state))
+                    .when(fifine, |d| {
+                        d.child(button("sys-close-fifine", tr("Fechar a Fifine")).flex_none().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_fifine(cx))))
+                    }),
+            )
+            .child(hint(trf("Número de série: {}", &[&serial])))
+            .child(hint(trf("Firmware: {}", &[&(self.firmware.as_deref().unwrap_or("—"))])))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .pt_1()
+                    .child(div().flex_1().min_w_0().child(hint(tr("Quando o app da Fifine abrir, perguntar se pode fechá-lo (os dois juntos fazem o deck piscar)."))))
+                    .child(switch("fifine-prompt", tr("Avisar"), self.fifine_prompt).flex_none().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        let want = !this.fifine_prompt;
+                        match winsys::set_fifine_prompt(want) {
+                            Ok(()) => this.fifine_prompt = winsys::fifine_prompt_enabled(),
+                            Err(e) => this.show_error(trf("Não foi possível salvar o aviso da Fifine: {}", &[&e]), cx),
+                        }
+                        cx.notify()
+                    }))),
+            );
         if self.devices.len() > 1 {
             let preferred = self.snap.library.device.clone();
             let mut list = div().flex().flex_wrap().gap_2();
@@ -1829,29 +2994,100 @@ impl DeckStudio {
                     this.send(Edit::SetDevice(Some(s.clone())))
                 })));
             }
-            col = col.child(hint("Vários decks conectados — escolha qual usar:")).child(list);
+            col = col.child(hint(tr("Vários decks conectados — escolha qual usar:"))).child(list);
         }
-        col.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(button("open-folder", "Abrir pasta do app").on_click(cx.listener(|_, _: &ClickEvent, _, _| {
-                    if let Some(dir) = winsys::app_dir() {
-                        let _ = std::process::Command::new("explorer").arg(dir).spawn();
-                    }
-                })))
-                .child(button("reset-all", "Restaurar padrão…").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.confirm_reset(window, cx)))),
-        )
+        col
+    }
+
+    /// Data folder, reset and backups.
+    fn data_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(button("open-folder", tr("Abrir pasta de dados")).tooltip(tip(tr("%APPDATA%\\Portfifine: perfis, imagens, ícones, plugins e registros"))).on_click(
+                        cx.listener(|_, _: &ClickEvent, _, _| {
+                            if let Some(dir) = winsys::app_dir() {
+                                let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                            }
+                        }),
+                    ))
+                    .child(button("reset-all", tr("Restaurar padrão…")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.confirm_reset(window, cx)))),
+            )
+            .when(!self.backups.is_empty(), |d| {
+                let mut list = div().flex().flex_wrap().gap_2();
+                for (n, (path, stamp)) in self.backups.iter().take(5).enumerate() {
+                    let path = path.clone();
+                    let label = trf("Cópia de {}", &[&(ago(*stamp))]);
+                    list = list.child(chip(("backup", n), label, false).tooltip(tip(tr("Voltar para esta cópia"))).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.confirm_restore(path.clone(), window, cx),
+                    )));
+                }
+                d.child(hint(tr("Cópias de segurança, criadas ao restaurar o padrão:"))).child(list)
+            })
+    }
+
+    /// Backups made by "Restaurar padrão…", newest first.
+    fn scan_backups() -> Vec<(std::path::PathBuf, u64)> {
+        let Some(dir) = winsys::app_dir() else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        let mut list: Vec<_> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let stamp = name.strip_prefix("library-backup-")?.strip_suffix(".json")?.parse::<u64>().ok()?;
+                Some((e.path(), stamp))
+            })
+            .collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list
+    }
+
+    fn confirm_restore(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            tr("Voltar para esta cópia de segurança?"),
+            Some(tr("Os perfis, páginas e teclas de agora são trocados pelos da cópia. Antes disso, o estado atual também é salvo como cópia.")),
+            &[tr("Restaurar cópia"), tr("Cancelar")],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                let text = match std::fs::read_to_string(&path) {
+                    Ok(t) => t,
+                    Err(e) => return this.show_error(trf("Não foi possível ler a cópia: {}", &[&e]), cx),
+                };
+                let library = match deckcore::Library::from_json(&text) {
+                    Ok(l) => l,
+                    Err(e) => return this.show_error(trf("A cópia está danificada: {}", &[&e]), cx),
+                };
+                if let Some(dir) = winsys::app_dir() {
+                    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                    let _ = std::fs::copy(dir.join("library.json"), dir.join(format!("library-backup-{stamp}.json")));
+                }
+                this.send(Edit::LoadLibrary { library: Box::new(library) });
+                this.backups = Self::scan_backups();
+                this.show_notice(tr("Cópia de segurança restaurada"), false, cx);
+            });
+        })
+        .detach();
     }
 
     /// Asks first, then keeps a copy of the current library before resetting.
     fn confirm_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            "Restaurar o Portfifine para o padrão?",
-            Some("Todos os perfis, páginas e teclas serão apagados. A conexão do OBS, a rotação e o deck escolhido são mantidos. Uma cópia de segurança é salva na pasta do app."),
-            &["Restaurar", "Cancelar"],
+            tr("Restaurar o Portfifine para o padrão?"),
+            Some(tr("Todos os perfis, páginas e teclas serão apagados. A conexão do OBS, a rotação e o deck escolhido são mantidos. Uma cópia de segurança é salva na pasta do app.")),
+            &[tr("Restaurar"), tr("Cancelar")],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -1864,13 +3100,20 @@ impl DeckStudio {
                     let to = dir.join(format!("library-backup-{stamp}.json"));
                     std::fs::copy(dir.join("library.json"), &to).ok().map(|_| to)
                 });
-                match backup {
-                    Some(to) => this.push_log(format!("Cópia de segurança: {}", to.display())),
-                    None => this.push_log("⚠ Sem cópia de segurança (nenhuma configuração salva ainda)"),
+                if let Some(to) = &backup {
+                    this.push_log(trf("Cópia de segurança: {}", &[&(to.display())]));
                 }
                 this.send(Edit::ResetSettings);
-                this.push_log("Configurações restauradas");
-                cx.notify();
+                this.backups = Self::scan_backups();
+                this.show_notice(
+                    if backup.is_some() {
+                        tr("Configurações restauradas. Para voltar, use a cópia de segurança em Sistema → Aparelho")
+                    } else {
+                        tr("Configurações restauradas")
+                    },
+                    false,
+                    cx,
+                );
             });
         })
         .detach();
@@ -1878,10 +3121,10 @@ impl DeckStudio {
 
     fn rotation_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.snap.library.rotation;
-        let mut list = div().flex().gap_2();
-        for (n, (deg, text)) in [(0u16, "Normal"), (90, "90° ↻"), (180, "180°"), (270, "90° ↺")].into_iter().enumerate() {
+        let mut list = seg_group();
+        for (n, (deg, text)) in [(0u16, tr("Normal")), (90, "90° ↻"), (180, "180°"), (270, "90° ↺")].into_iter().enumerate() {
             list = list.child(
-                chip(("rot", n), text, current == deg)
+                seg(("rot", n), text, current == deg)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetRotation(deg)))),
             );
         }
@@ -1889,23 +3132,24 @@ impl DeckStudio {
             .flex()
             .flex_col()
             .gap_2()
-            .child(list)
-            .child(hint("Para usar o deck de lado ou de cabeça para baixo. Imagens e toques giram junto."))
+            .child(div().flex().child(list))
+            .child(hint(tr("Para usar o deck de lado ou de cabeça para baixo; imagens e toques giram junto.")))
     }
 
     fn system_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.autostart;
         let brightness = self.snap.library.brightness;
-        let mut sleep = div().flex().flex_wrap().gap_2();
+        let mut sleep = seg_group();
         for (n, (minutes, text)) in SLEEP_OPTIONS.into_iter().enumerate() {
             sleep = sleep.child(
-                chip(("sleep", n), text, self.snap.library.sleep_minutes == minutes)
+                seg(("sleep", n), tr(text), self.snap.library.sleep_minutes == minutes)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetSleep(minutes)))),
             );
         }
+        let sleep = div().flex().child(sleep);
         let mut log = div().flex().flex_col().gap_1().text_xs().text_color(rgb(MUTED));
         if self.log.is_empty() {
-            log = log.child("Nenhum evento ainda");
+            log = log.child(tr("Nenhum evento ainda"));
         }
         for line in &self.log {
             log = log.child(line.clone());
@@ -1915,7 +3159,7 @@ impl DeckStudio {
             .flex_col()
             .gap_5()
             .child(section(
-                "Brilho",
+                tr("Brilho"),
                 div()
                     .flex()
                     .items_center()
@@ -1923,188 +3167,381 @@ impl DeckStudio {
                     .child(icon_button("dim", "−").on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
                         this.send(Edit::SetBrightness(brightness.saturating_sub(10)))
                     })))
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_2()
-                            .rounded_full()
-                            .bg(rgb(SURFACE_HI))
-                            .child(div().h_full().rounded_full().bg(rgb(ACCENT)).w(gpui::relative(brightness as f32 / 100.0))),
-                    )
+                    .child({
+                        // Ten clickable steps: click anywhere on the bar to set the level.
+                        let mut bar = div().flex_1().flex().gap(px(3.)).h_5().items_center();
+                        for step in 1..=10u8 {
+                            let level = step * 10;
+                            bar = bar.child(
+                                div()
+                                    .id(("bright-step", step as usize))
+                                    .flex_1()
+                                    .h_2()
+                                    .rounded_sm()
+                                    .bg(rgb(if brightness >= level { ACCENT } else { SURFACE_HI }))
+                                    .cursor_pointer()
+                                    .hover(|s| s.h_3())
+                                    .tooltip(tip(format!("{level}%")))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetBrightness(level)))),
+                            );
+                        }
+                        bar
+                    })
                     .child(icon_button("bright", "+").on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
                         this.send(Edit::SetBrightness((brightness + 10).min(100)))
                     })))
                     .child(div().w(px(40.)).text_sm().text_right().child(format!("{brightness}%"))),
             ))
-            .child(section("Desligar a tela após", sleep))
-            .child(section("Rotação do deck", self.rotation_picker(cx)))
-            .child(section("Aparelho", self.device_section(cx)))
-            .child(section("OBS Studio", self.obs_settings(cx)))
+            .child(section(tr("Idioma"), {
+                let current = self.snap.library.language;
+                let mut langs = seg_group();
+                for (n, l) in deckcore::i18n::Language::ALL.into_iter().enumerate() {
+                    langs = langs.child(seg(("lang", n), l.label(), current == l).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetLanguage(l)))));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().flex().flex_wrap().child(langs))
+                    .child(hint(tr("Automático segue o idioma do Windows. O menu do ícone da bandeja muda ao reabrir o Portfifine.")))
+            }))
+            .child(section(tr("Desligar a tela após"), sleep))
+            .child(section(tr("Rotação do deck"), self.rotation_picker(cx)))
+            .child(section(tr("Aparelho"), self.device_section(cx)))
+            .child(section(tr("OBS Studio"), self.obs_settings(cx)))
             .child(section(
-                "Iniciar com o Windows",
+                tr("Iniciar com o Windows"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(hint("O núcleo inicia oculto, só com o ícone na bandeja."))
-                    .child(chip("autostart", if on { "Ligado" } else { "Desligado" }, on).on_click(cx.listener(
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(hint(tr("O deck funciona assim que o Windows liga. Também dá para mudar pelo menu do ícone da bandeja."))))
+                    .child(switch("autostart", if on { tr("Ligado") } else { tr("Desligado") }, on).flex_none().on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
                             let result = winsys::sibling_exe(CORE_EXE)
-                                .ok_or_else(|| "caminho do app desconhecido".to_string())
+                                .ok_or_else(|| tr("caminho do app desconhecido").to_string())
                                 .and_then(|core| winsys::set_autostart(!on, &core));
                             match result {
                                 Ok(()) => this.autostart = winsys::autostart_enabled(),
-                                Err(e) => this.push_log(format!("⚠ {e}")),
+                                Err(e) => this.show_error(trf("Não foi possível mudar o início com o Windows: {}", &[&e]), cx),
                             }
                             cx.notify();
                         },
                     ))),
+                    )
+                    .when(on, |d| {
+                        let show = self.autostart_editor;
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .child(div().flex_1().min_w_0().child(hint(if show {
+                                    tr("Abre esta janela junto com o Windows.")
+                                } else {
+                                    tr("Começa minimizado, só com o ícone na bandeja.")
+                                })))
+                                .child(switch("autostart-editor", tr("Abrir o editor"), show).flex_none().on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _, cx| {
+                                        let result = winsys::sibling_exe(CORE_EXE)
+                                            .ok_or_else(|| tr("caminho do app desconhecido").to_string())
+                                            .and_then(|core| winsys::set_autostart_mode(true, &core, !show));
+                                        match result {
+                                            Ok(()) => this.autostart_editor = winsys::autostart_shows_editor(),
+                                            Err(e) => this.show_error(trf("Não foi possível mudar o início com o Windows: {}", &[&e]), cx),
+                                        }
+                                        cx.notify();
+                                    },
+                                ))),
+                        )
+                    }),
             ))
-            .child(hint("Fechar esta janela não para o deck: o núcleo continua na bandeja usando pouca memória."))
-            .child(section("Eventos", log))
+            .child(hint(tr("Fechar esta janela não para o deck: ele continua funcionando pelo ícone da bandeja, usando pouca memória.")))
+            .child(section(tr("Dados"), self.data_section(cx)))
+            .child(section(
+                tr("Sobre"),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().text_sm().child(trf("Portfifine {}", &[&(env!("CARGO_PKG_VERSION"))])))
+                    .child(button("open-logs", tr("Abrir registros")).flex_none().tooltip(tip(tr("Arquivos de registro para diagnosticar problemas"))).on_click(
+                        cx.listener(|_, _: &ClickEvent, _, _| {
+                            if let Some(dir) = winsys::app_dir() {
+                                let _ = std::process::Command::new("explorer").arg(dir.join("logs")).spawn();
+                            }
+                        }),
+                    )),
+            ))
+            .child(section(
+                tr("Eventos"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .when(!self.log.is_empty(), |d| {
+                        d.child(
+                            div().flex().justify_end().child(
+                                div()
+                                    .id("log-clear")
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(rgb(TEXT)))
+                                    .child(tr("Limpar"))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.log.clear();
+                                        cx.notify()
+                                    })),
+                            ),
+                        )
+                    })
+                    .child(log),
+            ))
     }
 
     // ---------- inspector ----------
 
     fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let k = self.selected;
-        let title = if self.is_back_key(k) {
-            "Tecla 1 · Voltar".to_string()
+        let back = self.is_back_key(k);
+        let slot = self.slot(k).cloned();
+        let tap = slot.as_ref().and_then(|s| s.tap.clone());
+        let hold = slot.as_ref().and_then(|s| s.hold.clone());
+        let (icon, name) = if back {
+            ("arrow-left", tr("Voltar").to_string())
         } else {
-            match self.slot(k).and_then(|s| s.tap.as_ref()).map(edit::summary).filter(|t| !t.is_empty()) {
-                Some(what) => format!("Tecla {} · {what}", k + 1),
-                None => format!("Tecla {}", k + 1),
+            match &tap {
+                Some(b) => (catalog::behavior_icon(b), edit::summary(b)),
+                None => ("keyboard", tr("Sem ação").to_string()),
             }
         };
-        let has_hold = self.slot(k).is_some_and(|s| s.hold.is_some());
-
-        let mut tabs = div().flex().items_center().gap_1();
-        for (n, (t, label)) in [(InspectorTab::Appearance, "Aparência"), (InspectorTab::Tap, "Ao tocar"), (InspectorTab::Hold, "Ao segurar")]
-            .into_iter()
-            .enumerate()
-        {
-            let label = if t == InspectorTab::Hold && has_hold { "Ao segurar ⏱" } else { label };
-            tabs = tabs.child(tab(("itab", n), label, self.inspector_tab == t).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.inspector_tab = t;
-                    this.recording = None;
-                    cx.notify()
-                },
-            )));
+        let mut subtitle = trf("Tecla {}", &[&(k + 1)]);
+        if let Some(h) = &hold {
+            subtitle.push_str(&trf(" · segurar: {}", &[&(edit::summary(h))]));
         }
 
-        let body: AnyElement = if self.is_back_key(k) {
-            hint("Dentro de uma pasta, a tecla 1 é sempre \"Voltar\". Use as outras 14 teclas.").into_any_element()
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .pt_3()
+            .pb_2()
+            .child(
+                div()
+                    .size_9()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_lg()
+                    .bg(rgb(SURFACE_HI))
+                    .child(crate::ui_icons::icon(icon).size(px(18.)).text_color(rgb(if tap.is_some() || back { ACCENT } else { MUTED }))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(if tap.is_some() || back { TEXT } else { MUTED }))
+                            .child(name),
+                    )
+                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_xs().text_color(rgb(MUTED)).child(subtitle)),
+            )
+            .when(tap.is_some() && !back, |d| {
+                d.child(button("test", tr("▶ Testar")).flex_none().tooltip(tip(tr("Executa a ação agora, como se a tecla fosse apertada"))).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::Trigger(k))),
+                ))
+            })
+            .when(slot.is_some() && !back, |d| {
+                d.child(button("clear-key", tr("Limpar tecla")).flex_none().tooltip(tip(tr("Tira ação, imagem e texto (Del). Ctrl+Z desfaz."))).on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.delete_key(&DeleteKey, window, cx)),
+                ))
+            })
+            .child(
+                div()
+                    .id("shortcuts")
+                    .flex_none()
+                    .p_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(self.menu.is_some_and(|(m, _)| m == MenuKind::Help), |d| d.bg(rgb(SURFACE_HI)))
+                    .hover(|s| s.bg(rgb(SURFACE_HI)))
+                    .tooltip(tip(tr("Atalhos do teclado")))
+                    .child(crate::ui_icons::icon("help").text_color(rgb(MUTED)))
+                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        this.menu = Some((MenuKind::Help, ev.position()));
+                        cx.notify()
+                    })),
+            );
+
+        let mut tabs = div().flex().items_center().gap_1().px_3().border_b_1().border_color(rgb(BORDER));
+        for (n, (t, label, help)) in [
+            (InspectorTab::Tap, tr("Configurar"), tr("As configurações da ação escolhida, ao apertar e ao segurar")),
+            (InspectorTab::Appearance, tr("Visual"), tr("Texto, imagem e cor da tecla")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tabs = tabs.child(
+                tab(("itab", n), label, self.inspector_tab == t)
+                    .tooltip(tip(help))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.inspector_tab = t;
+                        this.recording = None;
+                        cx.notify()
+                    })),
+            );
+        }
+
+        let body: AnyElement = if back {
+            hint(tr("Dentro de uma pasta, a tecla 1 é sempre \"Voltar\". Use as outras 14 teclas.")).into_any_element()
         } else {
             match self.inspector_tab {
                 InspectorTab::Appearance => self.appearance_editor(cx).into_any_element(),
-                InspectorTab::Tap => self.behavior_editor(Gesture::Tap, window, cx).into_any_element(),
-                InspectorTab::Hold => self.behavior_editor(Gesture::Hold, window, cx).into_any_element(),
+                InspectorTab::Tap => {
+                    let tap_editor = self.behavior_editor(Gesture::Tap, window, cx).into_any_element();
+                    let hold_part = self.hold_section(tap.is_some(), hold.is_some(), window, cx);
+                    div().flex().flex_col().gap_4().child(tap_editor).children(hold_part).into_any_element()
+                }
             }
         };
 
         panel()
             .w_full()
-            .h(px(300.))
+            .flex_1()
+            .min_h(px(200.))
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(
+            .child(header)
+            .when(!back, |d| d.child(tabs))
+            .child(div().id("inspector-scroll").flex_1().min_h_0().overflow_y_scroll().p_4().child(body))
+    }
+
+    /// The optional "Ao segurar" action, under the main one in the Ação tab: a single line
+    /// until it is used, the full editor once it is.
+    fn hold_section(&mut self, has_tap: bool, has_hold: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !has_tap && !has_hold {
+            return None;
+        }
+        let divider = div().h(px(1.)).bg(rgb(BORDER));
+        if !has_hold && !self.hold_open {
+            return Some(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .gap_4()
+                    .flex_col()
+                    .gap_3()
+                    .child(divider)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
                             .flex()
                             .items_center()
-                            .gap_4()
-                            .child(div().min_w_0().max_w(px(260.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
-                            .child(tabs),
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(label(tr("AO SEGURAR")))
+                                    .child(hint(tr("Opcional: manter a tecla pressionada por meio segundo faz uma segunda ação."))),
+                            )
+                            .child(button("hold-add", tr("+ Ação ao segurar")).flex_none().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.hold_open = true;
+                                this.store_open = false;
+                                this.side_tab = SideTab::Actions;
+                                cx.notify()
+                            }))),
                     )
-                    .child(
-                        div()
-                            .id("shortcuts")
-                            .flex_none()
-                            .p_1()
-                            .rounded_md()
-                            .text_color(rgb(MUTED))
-                            .hover(|s| s.bg(rgb(SURFACE_HI)).text_color(rgb(TEXT)))
-                            .tooltip(tip("Atalhos: setas escolhem a tecla · Enter abre a pasta · PgUp/PgDn trocam de página · Ctrl+C/Ctrl+V copiam e colam · Del apaga · Ctrl+Z desfaz"))
-                            .child(crate::ui_icons::icon("help").text_color(rgb(MUTED))),
-                    ),
-            )
-            .child(div().id("inspector-scroll").flex_1().min_h_0().overflow_y_scroll().p_4().child(body))
+                    .into_any_element(),
+            );
+        }
+        let editor = self.behavior_editor(Gesture::Hold, window, cx).into_any_element();
+        let mut col = div().flex().flex_col().gap_3().child(divider).child(editor);
+        if !has_hold {
+            col = col.child(
+                div().flex().justify_end().child(
+                    div()
+                        .id("hold-cancel")
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(rgb(TEXT)))
+                        .child(tr("Cancelar"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.hold_open = false;
+                            cx.notify()
+                        })),
+                ),
+            );
+        }
+        Some(col.into_any_element())
     }
 
     fn appearance_editor(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let slot = self.slot(self.selected).cloned().unwrap_or_default();
+        let look = slot.appearance.clone();
         let title = self.field(Field::Title, cx);
-        let mut swatches = div().flex().flex_wrap().gap_2();
-        for (n, &color) in KEY_COLORS.iter().enumerate() {
-            swatches = swatches.child(
-                div()
-                    .id(("swatch", n))
-                    .tooltip(tip(KEY_COLOR_NAMES.get(n).copied().unwrap_or("Cor")))
-                    .size_7()
-                    .rounded_md()
-                    .bg(rgb(color))
-                    .border_2()
-                    .border_color(rgb(if color == slot.appearance.color { 0xffffff } else { BORDER }))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.color = color, true, cx))),
-            );
-        }
-        let image = match &slot.appearance.icon {
-            Some(path) => div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().text_xs().text_color(rgb(MUTED)).overflow_hidden().child(path.clone()))
-                .child(button("image-change", "Trocar").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_image(cx))))
-                .child(button("image-remove", "Remover").on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.icon = None, true, cx)),
-                )),
-            None => div()
+        let row = |label: &'static str, content: AnyElement| {
+            div()
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(button("image-gallery", "Galeria de ícones").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_icons(cx))))
-                .child(button("image-pick", "Arquivo…").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_image(cx))))
-                .child(hint("PNG, JPG, GIF ou SVG. Ajustada para 128×128.")),
+                .child(div().w(px(70.)).flex_none().text_xs().text_color(rgb(MUTED)).child(label))
+                .child(content)
         };
-        let look = slot.appearance.clone();
-        let mut positions = div().flex().gap_2();
-        for (n, (pos, text)) in [(None, "Auto"), (Some(TitlePos::Top), "Topo"), (Some(TitlePos::Middle), "Meio"), (Some(TitlePos::Bottom), "Base")]
+
+        let mut position = seg_group();
+        for (n, (pos, text)) in [(None, tr("Auto")), (Some(TitlePos::Top), tr("Topo")), (Some(TitlePos::Middle), tr("Meio")), (Some(TitlePos::Bottom), tr("Base"))]
             .into_iter()
             .enumerate()
         {
-            positions = positions.child(chip(("tpos", n), text, look.title_pos == pos).on_click(
+            position = position.child(seg(("tpos", n), text, look.title_pos == pos).on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_pos = pos, true, cx)),
             ));
         }
-        let mut sizes = div().flex().gap_2();
-        for (n, size) in [None, Some(16u8), Some(20), Some(26), Some(34), Some(44)].into_iter().enumerate() {
-            let text = size.map(|v| v.to_string()).unwrap_or_else(|| "Auto".into());
-            sizes = sizes.child(chip(("tsize", n), text, look.title_size == size).on_click(
-                cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_size = size, true, cx)),
+        let mut size = seg_group();
+        for (n, (v, text)) in [(None, tr("Auto")), (Some(16u8), "P"), (Some(20), "M"), (Some(26), "G"), (Some(34), "GG"), (Some(44), "XG")]
+            .into_iter()
+            .enumerate()
+        {
+            let help = match v {
+                None => tr("Tamanho da letra: o maior que cabe na tecla").to_string(),
+                Some(px_) => trf("Tamanho da letra: {} px numa tecla de 128 px", &[&px_]),
+            };
+            size = size.child(seg(("tsize", n), text, look.title_size == v).tooltip(tip(help)).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_size = v, true, cx)),
             ));
         }
-        let mut colors = div().flex().gap_2();
+        let mut colors = div().flex().items_center().gap_1p5();
         for (n, (c, name)) in [
-            (None, "Automática (contrasta com o fundo)"),
-            (Some(0xffffffu32), "Branco"),
-            (Some(0x111111), "Preto"),
-            (Some(0xf2c14e), "Amarelo"),
-            (Some(0xff5a5a), "Vermelho"),
-            (Some(0x4ade80), "Verde"),
-            (Some(0x5b8cff), "Azul"),
+            (None, tr("Automática (contrasta com o fundo)")),
+            (Some(0xffffffu32), tr("Branco")),
+            (Some(0x111111), tr("Preto")),
+            (Some(0xf2c14e), tr("Amarelo")),
+            (Some(0xff5a5a), tr("Vermelho")),
+            (Some(0x4ade80), tr("Verde")),
+            (Some(0x5b8cff), tr("Azul")),
         ]
         .into_iter()
         .enumerate()
@@ -2119,64 +3556,151 @@ impl DeckStudio {
                     .border_2()
                     .border_color(rgb(if active { ACCENT } else { BORDER }))
                     .bg(rgb(c.unwrap_or(0x2a2e36)))
-                    .when(c.is_none(), |d| d.flex().items_center().justify_center().text_xs().child("A"))
+                    .when(c.is_none(), |d| d.flex().items_center().justify_center().text_xs().text_color(rgb(MUTED)).child("A"))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_color = c, true, cx))),
             );
         }
-        let title_options = div()
+        let plain = look.title_plain;
+        let outline = seg_group()
+            .child(seg("toutline-on", tr("Com"), !plain).tooltip(tip(tr("Contorno escuro atrás do texto: fica legível sobre qualquer imagem"))).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_plain = false, true, cx)),
+            ))
+            .child(seg("toutline-off", tr("Sem"), plain).tooltip(tip(tr("Só a letra, sem contorno nem faixa escura"))).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.title_plain = true, true, cx)),
+            ));
+        let text_block = div()
             .flex()
             .flex_col()
-            .gap_2()
-            .child(div().flex().items_center().gap_2().child(div().w(px(64.)).child(hint("Posição"))).child(positions))
-            .child(div().flex().items_center().gap_2().child(div().w(px(64.)).child(hint("Tamanho"))).child(sizes))
-            .child(div().flex().items_center().gap_2().child(div().w(px(64.)).child(hint("Cor"))).child(colors));
-        div()
+            .gap_3()
+            .child(title)
+            .child(row(tr("Posição"), position.into_any_element()))
+            .child(row(tr("Tamanho"), size.into_any_element()))
+            .child(row(tr("Cor"), colors.into_any_element()))
+            .child(row(tr("Contorno"), outline.into_any_element()));
+
+        // Image: a preview with its actions beside it.
+        let preview = div()
+            .size_16()
+            .flex_none()
             .flex()
-            .flex_wrap()
-            .gap_8()
-            .child(
-                div()
-                    .w(px(340.))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(section("Título", div().flex().flex_col().gap_3().child(title).child(title_options)))
-                    .child(section("Imagem", image)),
-            )
+            .items_center()
+            .justify_center()
+            .rounded_lg()
+            .overflow_hidden()
+            .bg(rgb(look.color))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .map(|d| match &look.icon {
+                Some(path) => d.child(gpui::img(std::path::PathBuf::from(path)).size_full().object_fit(gpui::ObjectFit::Contain)),
+                None => d.child(crate::ui_icons::icon("image").size_5().text_color(rgb(MUTED))),
+            });
+        let caption = match &look.icon {
+            Some(path) => file_name(std::path::Path::new(path)),
+            None => tr("Sem imagem · PNG, JPG, GIF ou SVG").to_string(),
+        };
+        let has_icon = look.icon.is_some();
+        let image_block = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(preview)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(button("image-gallery", tr("Galeria")).tooltip(tip(tr("Escolher entre os pacotes de ícones"))).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| this.open_icons(cx)),
+                            ))
+                            .child(button("image-pick", tr("Arquivo…")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_image(cx))))
+                            .when(has_icon, |d| {
+                                d.child(button("image-remove", tr("Tirar")).on_click(
+                                    cx.listener(|this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.icon = None, true, cx)),
+                                ))
+                            }),
+                    )
+                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_xs().text_color(rgb(MUTED)).child(caption)),
+            );
+
+        let mut swatches = div().flex().flex_wrap().gap_1p5();
+        for (n, &color) in KEY_COLORS.iter().enumerate() {
+            swatches = swatches.child(
+                div()
+                    .id(("swatch", n))
+                    .tooltip(tip(tr(KEY_COLOR_NAMES.get(n).copied().unwrap_or("Cor"))))
+                    .size_6()
+                    .rounded_md()
+                    .bg(rgb(color))
+                    .border_2()
+                    .border_color(rgb(if color == look.color { 0xffffff } else { BORDER }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_key(|s| s.appearance.color = color, true, cx))),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_8()
+            .child(div().w(px(330.)).flex_none().child(section(tr("Texto"), text_block)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(240.))
+                    .flex()
+                    .flex_col()
                     .gap_4()
-                    .child(section("Cor de fundo", swatches))
-                    .child(hint("GIFs animam no deck (até 15 quadros/s). Para uma imagem atrás de todas as teclas, use \"Fundo da página…\" acima do deck.")),
+                    .child(section(tr("Imagem"), image_block))
+                    .child(section(tr("Cor de fundo"), swatches))
+                    .child(hint(tr("GIFs animam no deck. Para uma imagem atrás de todas as teclas, use Editar página → Fundo da página."))),
             )
     }
 
     fn behavior_editor(&mut self, g: Gesture, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let slot = self.slot(self.selected).cloned().unwrap_or_default();
         let Some(behavior) = edit::behavior(&slot, g).cloned() else {
-            let intro = match g {
-                Gesture::Tap => "Esta tecla não faz nada ao tocar. Arraste uma ação da biblioteca até ela, ou comece por aqui:",
-                Gesture::Hold => "Segurar a tecla por meio segundo pode fazer outra coisa — algo que o D6 permite por avisar quando a tecla é solta. Escolha:",
+            let (heading, detail) = match g {
+                Gesture::Tap => (
+                    tr("Escolha uma ação na lista à direita"),
+                    tr("Arraste a ação até a tecla, ou clique nela com esta tecla selecionada. As configurações dela aparecem aqui."),
+                ),
+                Gesture::Hold => (
+                    tr("Escolha na lista à direita a ação ao segurar"),
+                    tr("Clique numa ação da lista: ela roda quando você mantém esta tecla pressionada por meio segundo (ex.: tocar = Play/Pause, segurar = Próxima música)."),
+                ),
             };
-            let mut quick = div().flex().flex_wrap().gap_2();
-            for (n, entry) in catalog::entries().into_iter().filter(|e| {
-                matches!(e.name, "Atalho de teclado" | "Abrir" | "Multi-ação" | "Pasta") && e.category != Category::Spotify
-            }).enumerate() {
-                let b = entry.behavior.clone();
-                quick = quick.child(
-                    chip(("quick", n), entry.name, false)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_behavior(g, Some(b.clone()), cx))),
-                );
-            }
-            let mut col = div().flex().flex_col().gap_3().child(hint(intro)).child(quick);
+            let mut col = div().flex().flex_col().gap_3().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .p_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(rgb(if g == Gesture::Hold { ACCENT } else { BORDER }))
+                    .bg(rgb(SURFACE))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(heading))
+                            .child(hint(detail)),
+                    )
+                    .child(crate::ui_icons::icon("arrow-right").size_5().flex_none().text_color(rgb(ACCENT))),
+            );
             if g == Gesture::Tap && self.snap.library.profiles.len() == 1 && self.snap.view.iter().all(|k| k.is_none()) {
-                col = col.child(hint("Já usava o app da Fifine? Em Perfil → Importar da Fifine, suas teclas vêm prontas."));
+                col = col.child(hint(tr("Já usava o app da Fifine? Em Perfil → Importar da Fifine, suas teclas vêm prontas.")));
             }
             return col.into_any_element();
         };
@@ -2185,16 +3709,41 @@ impl DeckStudio {
             .flex()
             .items_center()
             .justify_between()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(edit::summary(&behavior)))
+            .gap_2()
+            .child(label(match g {
+                Gesture::Tap => tr("AO APERTAR"),
+                Gesture::Hold => tr("AO SEGURAR (MEIO SEGUNDO)"),
+            }))
             .child(
                 div()
                     .flex()
-                    .gap_2()
-                    .when(g == Gesture::Tap, |d| {
-                        let k = self.selected;
-                        d.child(button("test", "▶ Testar").on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::Trigger(k)))))
-                    })
-                    .child(button("remove-behavior", "Remover").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_behavior(g, None, cx)))),
+                    .gap_3()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("change-behavior-{g:?}")))
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(TEXT)))
+                            .tooltip(tip(tr("Escolher outra ação na lista (Ctrl+F)")))
+                            .child(tr("Trocar ação"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_action(&FindAction, window, cx))),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("remove-behavior-{g:?}")))
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(ERROR)))
+                            .child(tr("Tirar ação"))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                if g == Gesture::Hold {
+                                    this.hold_open = false;
+                                }
+                                this.set_behavior(g, None, cx)
+                            })),
+                    ),
             );
 
         let body: AnyElement = match &behavior {
@@ -2221,10 +3770,10 @@ impl DeckStudio {
                     })));
                 }
                 let explain = match current {
-                    MultiMode::Sequence => "Executa todos os passos em ordem, com as esperas.",
-                    MultiMode::Random => "Cada toque executa uma das ações, sorteada. Esperas são ignoradas.",
-                    MultiMode::Cycle => "Cada toque executa a próxima ação; depois da última, volta à primeira. A tecla mostra a próxima.",
-                    MultiMode::Carousel { .. } => "A tecla mostra uma ação por vez e troca sozinha; o toque executa a que aparece.",
+                    MultiMode::Sequence => tr("Executa todos os passos em ordem, com as esperas."),
+                    MultiMode::Random => tr("Cada toque executa uma das ações, sorteada. Esperas são ignoradas."),
+                    MultiMode::Cycle => tr("Cada toque executa a próxima ação; depois da última, volta à primeira. A tecla mostra a próxima."),
+                    MultiMode::Carousel { .. } => tr("A tecla mostra uma ação por vez e troca sozinha; o toque executa a que aparece."),
                 };
                 let mut col = div().flex().flex_col().gap_3().child(modes).child(hint(explain));
                 if let MultiMode::Carousel { .. } = current {
@@ -2233,7 +3782,7 @@ impl DeckStudio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(hint("Trocar a cada"))
+                            .child(hint(tr("Trocar a cada")))
                             .child(div().w(px(70.)).child(self.field(Field::Seconds(g), cx)))
                             .child(hint("segundos")),
                     );
@@ -2268,14 +3817,60 @@ impl DeckStudio {
                 }
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_6()
-                    .child(div().flex_1().child(section("1º toque", self.step_list(g, List::First, first, window, cx))))
-                    .child(div().flex_1().child(section("2º toque", self.step_list(g, List::Second, second, window, cx))))
+                    .child(div().flex_1().min_w(px(240.)).child(section(tr("1º toque"), self.step_list(g, List::First, first, window, cx))))
+                    .child(div().flex_1().min_w(px(240.)).child(section(tr("2º toque"), self.step_list(g, List::Second, second, window, cx))))
                     .when(g == Gesture::Tap, |d| {
                         d.child(
                             div()
                                 .w(px(220.))
-                                .child(section("Aparência no 2º estado", div().flex().flex_col().gap_2().child(alt_title).child(swatches))),
+                                .child(section(
+                                    tr("Aparência no 2º estado"),
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .child(alt_title)
+                                        .child(swatches)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .size_10()
+                                                        .flex_none()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .rounded_md()
+                                                        .overflow_hidden()
+                                                        .bg(rgb(alt.color))
+                                                        .map(|d| match &alt.icon {
+                                                            Some(path) => d.child(gpui::img(std::path::PathBuf::from(path)).size_full().object_fit(gpui::ObjectFit::Contain)),
+                                                            None => d.child(crate::ui_icons::icon("image").size_4().text_color(rgb(MUTED))),
+                                                        }),
+                                                )
+                                                .child(button("alt-image", if alt.icon.is_some() { tr("Trocar imagem") } else { tr("Imagem…") }).on_click(
+                                                    cx.listener(|this, _: &ClickEvent, _, cx| this.pick_alt_image(cx)),
+                                                ))
+                                                .when(alt.icon.is_some(), |d| {
+                                                    d.child(button("alt-image-remove", tr("Tirar")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                                        this.change_key(
+                                                            |s| {
+                                                                if let Some(Behavior::Toggle { alt, .. }) = &mut s.tap {
+                                                                    alt.icon = None;
+                                                                }
+                                                            },
+                                                            true,
+                                                            cx,
+                                                        )
+                                                    })))
+                                                }),
+                                        ),
+                                )),
                         )
                     })
                     .into_any_element()
@@ -2286,18 +3881,39 @@ impl DeckStudio {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(button("open-folder", "Abrir pasta").on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::OpenFolder(k)))))
-                    .child(hint("Clique duas vezes na tecla para entrar. Dentro, a tecla 1 vira Voltar."))
+                    .child(button("open-folder", tr("Abrir pasta")).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::OpenFolder(k)))))
+                    .child(hint(tr("Clique duas vezes na tecla para entrar. Dentro, a tecla 1 vira Voltar.")))
                     .into_any_element()
             }
             Behavior::Navigate { nav } => {
                 let pages = self.snap.library.profiles[self.snap.location.profile].pages.len();
-                let mut options = vec![
-                    (Nav::NextPage, "Próxima página".to_string()),
-                    (Nav::PreviousPage, "Página anterior".to_string()),
-                    (Nav::Indicator, "Indicador de página".to_string()),
-                ];
-                options.extend((0..pages).map(|i| (Nav::Page { index: i }, format!("Ir para a página {}", i + 1))));
+                let current = self.profile_id();
+                // Only "Ir para a página" and "Trocar perfil" have something to choose.
+                let options: Vec<(Nav, String)> = match nav {
+                    Nav::Page { .. } => (0..pages).map(|i| (Nav::Page { index: i }, trf("Página {}", &[&(i + 1)]))).collect(),
+                    Nav::Profile { .. } => self
+                        .snap
+                        .library
+                        .profiles
+                        .iter()
+                        .filter(|p| p.id != current)
+                        .map(|p| (Nav::Profile { id: p.id.clone() }, p.name.clone()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if options.is_empty() && !matches!(nav, Nav::Profile { .. }) {
+                    let about = catalog::describe(&behavior);
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(header)
+                        .when_some(about, |d, a| d.child(div().text_sm().text_color(rgb(KEY_TEXT)).child(a)))
+                        .child(hint(tr("Esta ação não tem nada para configurar. Para outra, escolha na lista à direita.")))
+                        .into_any_element();
+                }
+                let caption = if matches!(nav, Nav::Profile { .. }) { tr("Leva para o perfil") } else { tr("Leva para a página") };
+                let missing = matches!(nav, Nav::Profile { id } if self.snap.library.profile_index(id).is_none());
                 let mut list = div().flex().flex_wrap().gap_2();
                 for (n, (target, text)) in options.into_iter().enumerate() {
                     let active = *nav == target;
@@ -2306,7 +3922,23 @@ impl DeckStudio {
                         this.set_behavior(g, Some(Behavior::Navigate { nav }), cx)
                     })));
                 }
-                list.into_any_element()
+                let note = if missing {
+                    Some(if self.snap.library.profiles.len() > 1 {
+                        tr("Escolha para qual perfil esta tecla leva.")
+                    } else {
+                        tr("Crie outro perfil (o + no topo) para esta tecla levar até ele.")
+                    })
+                } else {
+                    None
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when_some(note, |d, t| d.child(div().text_sm().text_color(rgb(WARN)).child(t)))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(caption))
+                    .child(list)
+                    .into_any_element()
             }
         };
         div().flex().flex_col().gap_4().child(header).child(body).into_any_element()
@@ -2329,12 +3961,45 @@ impl DeckStudio {
             let b = wrap(a);
             this.set_behavior(g, Some(b), cx)
         };
+        // Inside a multi-action the step's chips are the only way to pick the variant (there is no
+        // list to drag from), so they stay. For the key's own action the list on the right
+        // picks it: here we only show what can be set.
+        let in_steps = matches!(field, Field::Step(..));
+        let fixed = matches!(
+            action,
+            Action::Media { .. }
+                | Action::Spotify { .. }
+                | Action::Audio { command: AudioCommand::ToggleMute | AudioCommand::ToggleMic, .. }
+                | Action::System { .. }
+                | Action::StopSounds
+                | Action::DeckSleep
+        ) || matches!(action, Action::Mouse { action } if !matches!(action, MouseAction::MoveTo { .. }))
+            || matches!(action, Action::Obs { command } if deckcore::ObsCommand::SIMPLE.contains(command));
+        if fixed && !in_steps {
+            let about = catalog::describe(&Behavior::Action { action: action.clone() });
+            let obs_off = matches!(action, Action::Obs { .. }) && !self.obs.connected;
+            let extra = match action {
+                Action::Obs { .. } if obs_off && !self.snap.library.obs.enabled => Some(tr("O OBS ainda não está ligado ao Portfifine: ative em Sistema → OBS Studio.")),
+                Action::Obs { .. } if obs_off => Some(tr("O OBS não está aberto agora; a tecla funciona assim que ele abrir.")),
+                Action::Audio { .. } => Some(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")),
+                Action::DeckSleep => Some(tr("O próximo toque em qualquer tecla só acende o deck de novo.")),
+                _ => None,
+            };
+            return div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .when_some(about, |d, a| d.child(div().text_sm().text_color(rgb(KEY_TEXT)).child(a)))
+                .when_some(extra, |d, e| d.child(hint(e)))
+                .child(hint(tr("Esta ação não tem nada para configurar. Para outra, escolha na lista à direita.")))
+                .into_any_element();
+        }
         match action {
             Action::Hotkey { keys } => {
                 let input = self.field(field, cx);
                 let recording = self.recording == Some(field);
                 let status = match parse_hotkey(keys) {
-                    Ok(_) => div().text_xs().text_color(rgb(OK)).child("Atalho válido"),
+                    Ok(_) => div().text_xs().text_color(rgb(OK)).child(tr("Atalho válido")),
                     Err(e) => div().text_xs().text_color(rgb(if keys.is_empty() { MUTED } else { ERROR })).child(e),
                 };
                 div()
@@ -2347,7 +4012,7 @@ impl DeckStudio {
                             .gap_2()
                             .child(div().flex_1().child(input))
                             .child(
-                                chip(SharedString::from(format!("rec-{field:?}")), if recording { "● Aperte as teclas… (Esc cancela)" } else { "● Gravar" }, recording)
+                                chip(SharedString::from(format!("rec-{field:?}")), if recording { tr("● Aperte as teclas… (Esc cancela)") } else { tr("● Gravar") }, recording)
                                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_recording(field, window, cx))),
                             ),
                     )
@@ -2356,16 +4021,41 @@ impl DeckStudio {
             }
             Action::Open { .. } => {
                 let input = self.field(field, cx);
-                div()
+                let row = div()
                     .flex()
                     .gap_2()
                     .child(div().flex_1().child(input))
-                    .child(button(SharedString::from(format!("browse-{field:?}")), "Procurar…").on_click(
+                    .child(button(SharedString::from(format!("browse-{field:?}")), tr("Procurar…")).on_click(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_open_target(field, cx)),
-                    ))
+                    ));
+                match field {
+                    Field::Value(g) => div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(row)
+                        .child(self.field(Field::Args(g), cx))
+                        .child(hint(tr("Argumentos só valem para programas (.exe). Ex.: chrome.exe com --incognito abre uma janela anônima.")))
+                        .into_any_element(),
+                    _ => row.into_any_element(),
+                }
+            }
+            Action::Text { text, enter } => {
+                let (text, on) = (text.clone(), *enter);
+                let set = set.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(self.field(field, cx))
+                    .child(
+                        div().flex().child(switch(SharedString::from(format!("text-enter-{field:?}")), tr("Apertar Enter no final"), on).on_click(
+                            cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Text { text: text.clone(), enter: !on }, cx)),
+                        )),
+                    )
+                    .child(hint(tr("Digita na janela que estiver em foco. Com Enter, serve para mandar mensagens no chat, buscas e comandos.")))
                     .into_any_element()
             }
-            Action::Text { .. } => self.field(field, cx).into_any_element(),
             Action::Media { key } => {
                 let current = *key;
                 let mut list = div().flex().flex_wrap().gap_2();
@@ -2390,22 +4080,48 @@ impl DeckStudio {
                 }
                 list.into_any_element()
             }
-            Action::Audio { command } => {
+            Action::Audio { command, amount } => {
                 let current = *command;
+                let amount = *amount;
+                // Step of Volume +/−, or the level of "Volume exato".
+                let (title, options, default): (&str, &[u8], u8) = match current {
+                    AudioCommand::VolumeUp | AudioCommand::VolumeDown => (tr("Quanto muda a cada toque"), &[2, 5, 10, 20], deckcore::action::VOLUME_STEP),
+                    AudioCommand::SetVolume => (tr("Deixar o volume em"), &[0, 10, 25, 50, 75, 100], deckcore::action::VOLUME_LEVEL),
+                    _ => ("", &[], 0),
+                };
+                let mut amounts = seg_group();
+                for (n, v) in options.iter().copied().enumerate() {
+                    let set = set.clone();
+                    let active = amount.unwrap_or(default) == v;
+                    amounts = amounts.child(seg(SharedString::from(format!("aamount-{field:?}-{n}")), format!("{v}%"), active).on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Audio { command: current, amount: Some(v) }, cx)),
+                    ));
+                }
+                if !in_steps {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(title))
+                        .child(div().flex().child(amounts))
+                        .child(hint(tr("Usa a saída de som padrão do Windows. A tecla mostra o volume atual.")))
+                        .into_any_element();
+                }
                 let mut list = div().flex().flex_wrap().gap_2();
                 for (n, ac) in AudioCommand::ALL.into_iter().enumerate() {
                     let set = set.clone();
                     list = list.child(
                         chip(SharedString::from(format!("audio-{field:?}-{n}")), ac.label(), ac == current)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Audio { command: ac }, cx))),
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Audio { command: ac, amount: None }, cx))),
                     );
                 }
+                let list = div().flex().flex_col().gap_2().child(list).when(!options.is_empty(), |d| d.child(div().flex().child(amounts)));
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
                     .child(list)
-                    .child(hint("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…)."))
+                    .child(hint(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")))
                     .into_any_element()
             }
             Action::Sound { volume, .. } => {
@@ -2447,15 +4163,82 @@ impl DeckStudio {
                             .flex()
                             .gap_2()
                             .child(div().flex_1().child(input))
-                            .child(button(SharedString::from(format!("sbrowse-{field:?}")), "Procurar…").on_click(
+                            .child(button(SharedString::from(format!("sbrowse-{field:?}")), tr("Procurar…")).on_click(
                                 cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_open_target(field, cx)),
                             )),
                     )
-                    .child(div().flex().items_center().gap_2().child(hint("Volume")).child(volumes))
-                    .child(hint("WAV, MP3, OGG ou FLAC. Vários sons podem tocar juntos; use \"Parar sons\" para cortar."))
+                    .child(div().flex().items_center().gap_2().child(hint(tr("Volume"))).child(volumes))
+                    .child(hint(tr("WAV, MP3, OGG ou FLAC. Vários sons podem tocar juntos; use \"Parar sons\" para cortar.")))
                     .into_any_element()
             }
-            Action::StopSounds => hint("Para todos os sons iniciados por \"Tocar som\".").into_any_element(),
+            Action::StopSounds => hint(tr("Para todos os sons iniciados por \"Tocar som\".")).into_any_element(),
+            Action::Timer { seconds, sound } => {
+                let (seconds, sound) = (*seconds, sound.clone());
+                let pick = set.clone();
+                let clear = set.clone();
+                let sound_row = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).w(px(90.)).flex_none().child(tr("Som ao zerar")))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_xs()
+                            .child(sound.as_deref().map(|p| file_name(std::path::Path::new(p))).unwrap_or_else(|| tr("Nenhum").into())),
+                    )
+                    .child(button(SharedString::from(format!("tsound-{field:?}")), if sound.is_some() { tr("Trocar…") } else { tr("Escolher…") }).on_click(
+                        cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            let pick = pick.clone();
+                            let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Usar som").into()) });
+                            cx.spawn(async move |this, cx| {
+                                if let Ok(Ok(Some(paths))) = paths.await {
+                                    if let Some(path) = paths.into_iter().next() {
+                                        let path = path.to_string_lossy().into_owned();
+                                        let _ = this.update(cx, |this, cx| pick(this, Action::Timer { seconds, sound: Some(path) }, cx));
+                                    }
+                                }
+                            })
+                            .detach();
+                        }),
+                    ))
+                    .when(sound.is_some(), |d| {
+                        d.child(button(SharedString::from(format!("tsound-x-{field:?}")), tr("Tirar")).on_click(
+                            cx.listener(move |this, _: &ClickEvent, _, cx| clear(this, Action::Timer { seconds, sound: None }, cx)),
+                        ))
+                    });
+                div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().w(px(140.)).child(self.field(field, cx)))
+                .child(sound_row)
+                .child(hint(tr("Tempo em minutos:segundos (5:00) ou horas (1:30:00). Tocar inicia e pausa; depois de zerar, tocar reinicia. A tecla mostra o tempo restante.")))
+                .into_any_element()
+            }
+            Action::DeckSleep => hint(tr("Apaga a tela de todas as teclas. O próximo toque em qualquer tecla só acende o deck de novo.")).into_any_element(),
+            Action::CloseApp { .. } => {
+                let input = self.field(field, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(div().flex_1().child(input))
+                            .child(button(SharedString::from(format!("close-browse-{field:?}")), tr("Procurar…")).on_click(
+                                cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_open_target(field, cx)),
+                            )),
+                    )
+                    .child(hint(tr("O nome do programa, como aparece no Gerenciador de Tarefas → Detalhes (ex.: chrome.exe). Ele recebe o pedido de fechar, como no X da janela, e pode perguntar se quer salvar.")))
+                    .into_any_element()
+            }
             Action::System { command } => {
                 let current = *command;
                 let mut list = div().flex().flex_wrap().gap_2();
@@ -2478,11 +4261,11 @@ impl DeckStudio {
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Mouse { action: ma }, cx))),
                     );
                 }
-                let mut col = div().flex().flex_col().gap_2().child(list);
+                let mut col = div().flex().flex_col().gap_2().when(in_steps, |d| d.child(list));
                 if let MouseAction::MoveTo { .. } = current {
                     col = col
                         .child(self.field(field, cx))
-                        .child(hint("Posição em pixels a partir do canto superior esquerdo da tela principal."));
+                        .child(hint(tr("Posição em pixels a partir do canto superior esquerdo da tela principal.")));
                 }
                 col.into_any_element()
             }
@@ -2492,7 +4275,7 @@ impl DeckStudio {
                 let act = info.and_then(|p| p.actions.iter().find(|a| a.uuid == *action));
                 let name = act.map(|a| a.name.clone()).unwrap_or_else(|| action.clone());
                 let plugin_name = info.map(|p| p.name.clone()).unwrap_or_else(|| plugin.clone());
-                let status = info.map(|p| p.status.clone()).unwrap_or_else(|| "Plugin não instalado".into());
+                let status = info.map(|p| p.status.clone()).unwrap_or_else(|| tr("Plugin não instalado").into());
                 let running = status == "Rodando";
                 let has_page = act.and_then(|a| a.inspector.clone()).is_some();
                 let (p, a, c, s) = (plugin.clone(), action.clone(), context.clone(), settings.clone());
@@ -2501,31 +4284,66 @@ impl DeckStudio {
                     .flex_col()
                     .gap_2()
                     .child(div().text_sm().child(format!("{plugin_name} → {name}")))
-                    .child(div().text_xs().text_color(rgb(if running { OK } else { ERROR })).child(status));
+                    .child(div().text_xs().text_color(rgb(if running { OK } else { ERROR })).child(deckcore::i18n::tr_dyn(&status)));
                 if let Some(tip) = act.map(|a| a.tooltip.clone()).filter(|t| !t.is_empty()) {
                     col = col.child(hint(tip));
                 }
                 if has_page {
                     col = col.child(
-                        button(SharedString::from(format!("pi-{field:?}")), "Configurar…")
+                        button(SharedString::from(format!("pi-{field:?}")), tr("Configurar…"))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_inspector(p.clone(), a.clone(), c.clone(), s.clone(), cx))),
                     );
                 } else {
-                    col = col.child(hint("Este plugin não tem página de configuração."));
+                    col = col.child(hint(tr("Este plugin não tem página de configuração.")));
                 }
                 col.into_any_element()
             }
-            Action::Brightness { change } => {
-                let current = *change;
-                let mut list = div().flex().gap_2();
-                for (n, (c, text)) in [(10i8, "Aumentar"), (-10, "Diminuir")].into_iter().enumerate() {
+            Action::Brightness { change, level } => {
+                let (change, level) = (*change, *level);
+                // Mode: up / down / exact level, then its value.
+                let mut modes = seg_group();
+                for (n, (text, is_active, next)) in [
+                    (tr("Aumentar"), level.is_none() && change >= 0, Action::Brightness { change: change.abs().max(5), level: None }),
+                    (tr("Diminuir"), level.is_none() && change < 0, Action::Brightness { change: -change.abs().max(5), level: None }),
+                    (tr("Valor exato"), level.is_some(), Action::Brightness { change: 0, level: Some(level.unwrap_or(50)) }),
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     let set = set.clone();
-                    list = list.child(
-                        chip(SharedString::from(format!("bri-{field:?}-{n}")), text, c == current)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Brightness { change: c }, cx))),
-                    );
+                    modes = modes.child(seg(SharedString::from(format!("bmode-{field:?}-{n}")), text, is_active).on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| set(this, next.clone(), cx)),
+                    ));
                 }
-                list.into_any_element()
+                let mut values = seg_group();
+                let (caption, list): (&str, Vec<(u8, Action)>) = match level {
+                    Some(_) => (tr("Deixar o brilho em"), [10u8, 25, 50, 75, 100].into_iter().map(|v| (v, Action::Brightness { change: 0, level: Some(v) })).collect()),
+                    None => (
+                        tr("Quanto muda a cada toque"),
+                        [5u8, 10, 20, 25]
+                            .into_iter()
+                            .map(|v| (v, Action::Brightness { change: if change < 0 { -(v as i8) } else { v as i8 }, level: None }))
+                            .collect(),
+                    ),
+                };
+                for (n, (v, next)) in list.into_iter().enumerate() {
+                    let set = set.clone();
+                    let active = match level {
+                        Some(l) => l == v,
+                        None => change.unsigned_abs() == v,
+                    };
+                    values = values.child(seg(SharedString::from(format!("bval-{field:?}-{n}")), format!("{v}%"), active).on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| set(this, next.clone(), cx)),
+                    ));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().flex().child(modes))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(caption))
+                    .child(div().flex().child(values))
+                    .into_any_element()
             }
         }
     }
@@ -2542,9 +4360,9 @@ impl DeckStudio {
         let connected = self.obs.connected;
         let offline_hint = || {
             hint(if self.snap.library.obs.enabled {
-                "O OBS não está conectado: abra o OBS para escolher da lista (ou digite o nome)."
+                tr("O OBS não está conectado: abra o OBS para escolher da lista (ou digite o nome).")
             } else {
-                "Conecte o OBS na aba Sistema para escolher da lista."
+                tr("Conecte o OBS na aba Sistema para escolher da lista.")
             })
         };
         let id = |name: &str, n: usize| SharedString::from(format!("obs-{name}-{field:?}-{n}"));
@@ -2565,7 +4383,7 @@ impl DeckStudio {
             }
             C::ToggleSource { scene, source } => {
                 if !connected {
-                    return div().flex().flex_col().gap_2().child(offline_hint()).child(hint(format!("Atual: {scene} / {source}"))).into_any_element();
+                    return div().flex().flex_col().gap_2().child(offline_hint()).child(hint(trf("Atual: {} / {}", &[&scene, &source]))).into_any_element();
                 }
                 let (cur_scene, cur_source) = (scene.clone(), source.clone());
                 let mut scenes = div().flex().flex_wrap().gap_2();
@@ -2579,16 +4397,16 @@ impl DeckStudio {
                 let items: Vec<_> = self.obs.items.iter().filter(|i| i.scene == cur_scene).cloned().collect();
                 for (n, item) in items.into_iter().enumerate() {
                     let set = set.clone();
-                    let label = format!("{}{}", item.source, if item.enabled { "" } else { " (oculta)" });
+                    let label = format!("{}{}", item.source, if item.enabled { "" } else { tr(" (oculta)") });
                     sources = sources.child(chip(id("source", n), label, item.source == cur_source).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
                             set(this, Action::Obs { command: C::ToggleSource { scene: item.scene.clone(), source: item.source.clone() } }, cx)
                         },
                     )));
                 }
-                let mut col = div().flex().flex_col().gap_2().child(hint("Cena")).child(scenes);
+                let mut col = div().flex().flex_col().gap_2().child(hint(tr("Cena"))).child(scenes);
                 if !cur_scene.is_empty() {
-                    col = col.child(hint("Fonte")).child(sources);
+                    col = col.child(hint(tr("Fonte"))).child(sources);
                 }
                 col.into_any_element()
             }
@@ -2597,7 +4415,7 @@ impl DeckStudio {
                 let mut list = div().flex().flex_wrap().gap_2();
                 for (n, inp) in self.obs.inputs.clone().into_iter().enumerate() {
                     let set = set.clone();
-                    let label = format!("{}{}", inp.name, if inp.muted { " (mudo)" } else { "" });
+                    let label = format!("{}{}", inp.name, if inp.muted { tr(" (mudo)") } else { "" });
                     list = list.child(chip(id("input", n), label, inp.name == current).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         set(this, Action::Obs { command: C::ToggleMute { input: inp.name.clone() } }, cx)
                     })));
@@ -2628,7 +4446,7 @@ impl DeckStudio {
     fn step_list(&mut self, g: Gesture, list: List, steps: &[Step], window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut col = div().flex().flex_col().gap_2();
         if steps.is_empty() {
-            col = col.child(hint("Nenhum passo ainda. Adicione abaixo."));
+            col = col.child(hint(tr("Nenhum passo ainda. Adicione abaixo.")));
         }
         let count = steps.len();
         for (i, step) in steps.iter().enumerate() {
@@ -2700,7 +4518,7 @@ impl DeckStudio {
         let mut add = div().flex().flex_wrap().gap_2().pt_1();
         for (n, (text, template)) in catalog::step_templates().into_iter().enumerate() {
             add = add.child(
-                chip(SharedString::from(format!("add-{g:?}-{list:?}-{n}")), format!("+ {text}"), false).on_click(cx.listener(
+                chip(SharedString::from(format!("add-{g:?}-{list:?}-{n}")), trf("+ {}", &[&text]), false).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         let t = template.clone();
                         this.edit_steps(g, list, |s| s.push(t), cx)
@@ -2714,30 +4532,38 @@ impl DeckStudio {
 
 impl Render for DeckStudio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let header = self.header(cx);
+        let header = self.header(window.is_maximized(), cx);
         let store_screen = self.store_open.then(|| self.store_screen(cx));
         let breadcrumb = self.breadcrumb(cx);
         let deck = self.deck(cx);
+        let dots = self.page_dots(cx);
         let inspector = self.inspector(window, cx);
         let side = self.side_panel(cx);
         let notice = self.notice_bar(cx);
+        let menu = self.menu_overlay(cx);
         // The notice sits over whichever screen is showing.
         let (store_notice, notice) = if self.store_open { (notice, None) } else { (None, notice) };
-        div()
-            .size_full()
+        // The title bar sits outside the focusable area: a focusable ancestor swallows the
+        // mouse-down (to move focus), and then Windows never gets it to drag the window.
+        let body = div()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
-            .font_family("Segoe UI")
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::copy_key))
             .on_action(cx.listener(Self::paste_key))
             .on_action(cx.listener(Self::delete_key))
             .on_action(cx.listener(Self::undo_edit))
+            .on_action(cx.listener(|this, _: &TabActions, _, cx| this.switch_tab(SideTab::Actions, "ctrl+1", cx)))
+            .on_action(cx.listener(|this, _: &TabIcons, _, cx| this.switch_tab(SideTab::Icons, "ctrl+2", cx)))
+            .on_action(cx.listener(|this, _: &TabPlugins, _, cx| this.switch_tab(SideTab::Plugins, "ctrl+3", cx)))
+            .on_action(cx.listener(|this, _: &TabProfile, _, cx| this.switch_tab(SideTab::Profile, "ctrl+4", cx)))
+            .on_action(cx.listener(|this, _: &TabSystem, _, cx| this.switch_tab(SideTab::System, "ctrl+5", cx)))
+            .on_action(cx.listener(Self::find_action))
             .on_key_down(cx.listener(Self::on_key_down))
-            .child(header)
+            .children(menu)
             .child(
                 div()
                     .flex_1()
@@ -2756,52 +4582,75 @@ impl Render for DeckStudio {
                             .flex_col()
                             .gap_4()
                             .child(
+                                // Only as tall as the deck: the inspector below gets all the extra height.
                                 div()
-                                    .flex_1()
-                                    .min_h_0()
+                                    .flex_none()
                                     .flex()
                                     .flex_col()
                                     .items_center()
-                                    .justify_center()
-                                    .gap_4()
+                                    .gap_3()
+                                    .py_3()
                                     .relative()
                                     .rounded_2xl()
                                     .bg(rgb(CANVAS))
                                     .child(breadcrumb)
                                     .child(deck)
+                                    .child(dots)
                                     .when_some(notice, |d, n| d.child(n)),
                             )
                             .child(inspector),
                     ))
                     .child(side),
-            )
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .font_family("Segoe UI")
+            .child(header)
+            .child(body)
     }
+}
+
+/// A small label over a full-width text field (a field beside other things gets squeezed).
+fn field_row(label: &'static str, input: Entity<TextInput>) -> gpui::Div {
+    div().flex().flex_col().gap_1().child(div().text_xs().text_color(rgb(MUTED)).child(label)).child(input)
+}
+
+/// Files the deck can show on a key or as a page background.
+fn is_image(p: &std::path::Path) -> bool {
+    p.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .is_some_and(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "gif" | "svg"))
+}
+
+/// "agora", "há 5 min", "há 3 h", "há 2 dias" for a Unix time.
+fn ago(stamp: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(stamp);
+    let s = now.saturating_sub(stamp);
+    match s {
+        0..=59 => "agora".into(),
+        60..=3599 => trf("há {} min", &[&(s / 60)]),
+        3600..=86_399 => trf("há {} h", &[&(s / 3600)]),
+        86_400..=172_799 => "ontem".into(),
+        _ => trf("há {} dias", &[&(s / 86_400)]),
+    }
+}
+
+/// File name for messages ("perfil.portfifine").
+fn file_name(p: &std::path::Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
 }
 
 /// "1 tecla configurada" / "3 teclas configuradas".
 fn teclas(n: usize) -> String {
-    if n == 1 { "1 tecla configurada".into() } else { format!("{n} teclas configuradas") }
+    if n == 1 { tr("1 tecla configurada").into() } else { trf("{} teclas configuradas", &[&n]) }
 }
 
 const KEY_COLOR_NAMES: [&str; 10] = ["Grafite", "Preto", "Vermelho", "Laranja", "Amarelo", "Verde", "Azul-petróleo", "Azul", "Roxo", "Rosa"];
 
-/// Round chevron button for page navigation.
-fn nav_button(id: &'static str, icon: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .size_8()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(rgb(BORDER))
-        .text_color(rgb(TEXT))
-        .cursor_pointer()
-        .hover(|s| s.border_color(rgb(ACCENT)))
-        .child(crate::ui_icons::icon(icon).text_color(rgb(TEXT)))
-}
 
 /// "Loja" button (opens the store screen).
 fn store_button(id: &'static str) -> gpui::Stateful<gpui::Div> {
@@ -2820,5 +4669,52 @@ fn store_button(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .text_color(rgb(0xffffff))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(SURFACE_HI)))
-        .child("Loja")
+        .child(tr("Loja"))
+}
+
+/// Contents of the "?" popup: every keyboard shortcut of the editor.
+fn shortcuts_help() -> gpui::Div {
+    let groups: [(&str, &[(&str, &str)]); 3] = [
+        (
+            tr("Deck"),
+            &[
+                ("← ↑ → ↓", tr("Escolher a tecla")),
+                ("Enter", tr("Abrir a pasta")),
+                ("Esc", tr("Sair da pasta")),
+                (tr("PgUp / PgDn"), tr("Página anterior / próxima")),
+                (tr("Clique direito"), tr("Menu da tecla")),
+            ],
+        ),
+        (
+            tr("Editar"),
+            &[
+                (tr("Ctrl+C / Ctrl+V"), tr("Copiar e colar a tecla")),
+                ("Del", tr("Limpar a tecla")),
+                ("Ctrl+Z", tr("Desfazer")),
+                (tr("Arrastar"), tr("Mover ou trocar teclas")),
+            ],
+        ),
+        (tr("Painel"), &[("Ctrl+F", tr("Buscar uma ação")), (tr("Ctrl+1 … Ctrl+5"), tr("Ações, Ícones, Plugins, Perfil, Sistema"))]),
+    ];
+    let mut col = div().flex().flex_col().gap_3().p_2().child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Atalhos do teclado")));
+    for (title, rows) in groups {
+        let mut list = div().flex().flex_col().gap_1p5();
+        for (keys, what) in rows {
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(130.))
+                            .flex_none()
+                            .child(div().px_1p5().py_0p5().rounded_md().bg(rgb(BG)).border_1().border_color(rgb(BORDER)).text_xs().child(*keys)),
+                    )
+                    .child(div().text_xs().text_color(rgb(KEY_TEXT)).child(*what)),
+            );
+        }
+        col = col.child(div().flex().flex_col().gap_2().child(label(title.to_uppercase())).child(list));
+    }
+    col
 }

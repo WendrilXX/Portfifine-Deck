@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use deckcore::ipc::Event;
-use deckcore::{Edit, Input, PluginInfo, PluginKey, PluginKind, PluginSource, PluginUpdate};
+use deckcore::{Edit, Input, PluginInfo, PluginKey, PluginKind, PluginUpdate};
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
 
@@ -47,8 +47,15 @@ struct State {
     inspectors: HashMap<String, (String, Outbox)>,
     /// Plugin keys on screen, by context.
     visible: HashMap<String, PluginKey>,
+    /// Settings pages that connected before their key reached the screen (the editor opens the
+    /// page the moment an action is dropped, a moment before the engine reports the key).
+    waiting: HashMap<String, Outbox>,
+    /// Keys whose settings page was already run in the background this session.
+    primed: std::collections::HashSet<String>,
     global: HashMap<String, Value>,
     restarts: HashMap<String, (u32, Instant)>,
+    /// Last list sent to the editor: supervise runs every tick, the editor only needs changes.
+    published: Option<Vec<PluginInfo>>,
 }
 
 pub struct Host {
@@ -172,7 +179,7 @@ impl Host {
                 p.status = if !p.enabled {
                     "Desativado".into()
                 } else if p.kind == PluginKind::Unsupported {
-                    "Não suportado (plugin só em HTML ou sem executável para Windows)".into()
+                    "Não suportado (sem programa para Windows neste plugin)".into()
                 } else if p.kind == PluginKind::Node && plugins::node_exe().is_none() {
                     "Precisa do Node.js instalado".into()
                 } else if st.conns.contains_key(&p.uuid) {
@@ -187,6 +194,10 @@ impl Host {
                 p
             })
             .collect();
+        if st.published.as_ref() == Some(&snapshot) {
+            return;
+        }
+        st.published = Some(snapshot.clone());
         drop(st);
         self.hub.send(Event::Plugins { plugins: snapshot, port: self.port });
     }
@@ -194,7 +205,7 @@ impl Host {
     fn launch(&self, p: &PluginInfo) -> std::io::Result<Child> {
         let (program, lead) = plugins::command(p).ok_or_else(|| std::io::Error::other("no runnable code"))?;
         let info = json!({
-            "application": {"font": "Segoe UI", "language": "pt", "platform": "windows", "platformVersion": "10.0", "version": "6.5.0"},
+            "application": {"font": "Segoe UI", "language": deckcore::i18n::current().code(), "platform": "windows", "platformVersion": "10.0", "version": "6.5.0"},
             "plugin": {"uuid": p.uuid, "version": p.version},
             "devicePixelRatio": 1,
             "colors": {
@@ -232,13 +243,13 @@ impl Host {
                 let _ = c.kill();
             }
             st.conns.remove(uuid);
-            st.plugins.iter().find(|p| p.uuid == uuid && p.source == PluginSource::Portfifine).map(|p| PathBuf::from(&p.dir))
+            st.plugins.iter().find(|p| p.uuid == uuid).map(|p| PathBuf::from(&p.dir)).filter(|d| crate::plugins::is_own(d))
         };
         if let Some(dir) = dir {
             thread::sleep(Duration::from_millis(300)); // let the process release its files
             match std::fs::remove_dir_all(&dir) {
                 Ok(()) => winsys::log::info(format!("plugin {uuid} uninstalled")),
-                Err(e) => self.hub.send(Event::Log { message: format!("Não foi possível remover o plugin: {e}") }),
+                Err(e) => self.hub.send(Event::Log { message: deckcore::i18n::trf("Não foi possível remover o plugin: {}", &[&e]) }),
             }
         }
         self.reload();
@@ -247,9 +258,20 @@ impl Host {
     // ---------- engine → plugins ----------
 
     /// Sends willAppear / willDisappear / didReceiveSettings from the visible-key diff.
-    pub fn set_visible(&self, keys: Vec<PluginKey>) {
+    pub fn set_visible(self: &Arc<Self>, keys: Vec<PluginKey>) {
         let mut st = self.state.lock().unwrap();
         let new: HashMap<String, PluginKey> = keys.into_iter().map(|k| (k.context.clone(), k)).collect();
+        // Keys that never had their settings page run: StreamDock always loads that page, and
+        // most plugins only draw their own screen once it has saved its defaults.
+        let unprimed: Vec<PluginKey> = new
+            .values()
+            .filter(|k| !st.visible.contains_key(&k.context) && empty_settings(&k.settings) && !st.primed.contains(&k.context))
+            .cloned()
+            .collect();
+        for key in unprimed {
+            let host = self.clone();
+            let _ = thread::Builder::new().name("plugin-prime".into()).spawn(move || host.prime_settings(key));
+        }
         let mut sends: Vec<(String, String)> = Vec::new();
         for (ctx, old) in &st.visible {
             if !new.contains_key(ctx) {
@@ -258,7 +280,10 @@ impl Host {
         }
         for (ctx, key) in &new {
             match st.visible.get(ctx) {
-                None => sends.push((key.plugin.clone(), key_event("willAppear", key))),
+                None => {
+                    sends.push((key.plugin.clone(), key_event("willAppear", key)));
+                    sends.push((key.plugin.clone(), title_event(key)));
+                }
                 Some(old) if old.settings != key.settings => {
                     sends.push((key.plugin.clone(), key_event("didReceiveSettings", key)));
                     if let Some((_, pi)) = st.inspectors.get(ctx) {
@@ -269,10 +294,57 @@ impl Host {
             }
         }
         st.visible = new;
+        // Pages that were waiting for their key.
+        let ready: Vec<String> = st.waiting.keys().filter(|c| st.visible.contains_key(*c)).cloned().collect();
+        for ctx in ready {
+            if let (Some(tx), Some(key)) = (st.waiting.remove(&ctx), st.visible.get(&ctx).cloned()) {
+                let _ = tx.send(key_event("didReceiveSettings", &key));
+                sends.push((key.plugin.clone(), key_event("propertyInspectorDidAppear", &key)));
+                st.inspectors.insert(ctx, (key.plugin.clone(), tx));
+            }
+        }
         for (plugin, msg) in sends {
             if let Some(tx) = st.conns.get(&plugin) {
                 let _ = tx.send(msg);
             }
+        }
+    }
+
+    /// Runs the key's settings page hidden for a few seconds so it saves its default settings
+    /// (unless the editor opened it already).
+    fn prime_settings(&self, key: PluginKey) {
+        thread::sleep(Duration::from_secs(2));
+        let (page, version) = {
+            let mut st = self.state.lock().unwrap();
+            let open = st.inspectors.contains_key(&key.context) || st.waiting.contains_key(&key.context);
+            let still_empty = st.visible.get(&key.context).is_some_and(|k| empty_settings(&k.settings));
+            if open || !still_empty || !st.primed.insert(key.context.clone()) {
+                return;
+            }
+            let plugin = st.plugins.iter().find(|p| p.uuid == key.plugin);
+            let page = plugin.and_then(|p| p.actions.iter().find(|a| a.uuid == key.action)).and_then(|a| a.inspector.clone());
+            (page, plugin.map(|p| p.version.clone()).unwrap_or_default())
+        };
+        let (Some(page), Some(exe)) = (page, winsys::sibling_exe("portfifine-inspector.exe")) else { return };
+        let info = json!({
+            "application": {"font": "Segoe UI", "language": deckcore::i18n::current().code(), "platform": "windows", "platformVersion": "10.0", "version": "6.5.0"},
+            "plugin": {"uuid": key.plugin, "version": version},
+            "devicePixelRatio": 1,
+            "devices": [{"id": DEVICE_ID, "name": "AmpliGame D6", "size": {"columns": 5, "rows": 3}, "type": 0}],
+        });
+        let action_info = json!({
+            "action": key.action, "context": key.context, "device": DEVICE_ID,
+            "payload": {"settings": {}, "coordinates": {"column": key.column, "row": key.row}}
+        });
+        winsys::log::info(format!("loading the settings page of {} in the background for its defaults", key.action));
+        let child = Command::new(exe)
+            .args(["--hidden", "--html", &page, "--port", &self.port.to_string(), "--context", &key.context])
+            .args(["--info", &info.to_string(), "--action-info", &action_info.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        if let Ok(mut child) = child {
+            thread::sleep(Duration::from_secs(8));
+            let _ = child.kill();
         }
     }
 
@@ -285,7 +357,7 @@ impl Host {
             None if down => {
                 let name = st.plugins.iter().find(|p| p.uuid == key.plugin).map(|p| p.name.clone()).unwrap_or(key.plugin.clone());
                 drop(st);
-                self.hub.send(Event::Log { message: format!("O plugin \"{name}\" não está rodando") });
+                self.hub.send(Event::Log { message: deckcore::i18n::trf("O plugin \"{}\" não está rodando", &[&name]) });
             }
             None => {}
         }
@@ -343,14 +415,20 @@ impl Host {
                 );
                 for key in st.visible.values().filter(|k| &k.plugin == uuid) {
                     let _ = tx.send(key_event("willAppear", key));
+                    let _ = tx.send(title_event(key));
                 }
                 st.conns.insert(uuid.clone(), tx);
             }
             Role::Inspector(context) => {
-                let Some(key) = st.visible.get(context).cloned() else { return };
+                let Some(key) = st.visible.get(context).cloned() else {
+                    st.waiting.insert(context.clone(), tx);
+                    return;
+                };
                 if let Some(plugin) = st.conns.get(&key.plugin) {
                     let _ = plugin.send(key_event("propertyInspectorDidAppear", &key));
                 }
+                // Many pages stay hidden until they get the settings (StreamDock sends them).
+                let _ = tx.send(key_event("didReceiveSettings", &key));
                 st.inspectors.insert(context.clone(), (key.plugin.clone(), tx));
             }
         }
@@ -367,6 +445,7 @@ impl Host {
                 st.conns.remove(uuid);
             }
             Role::Inspector(context) => {
+                st.waiting.remove(context);
                 st.inspectors.remove(context);
                 if let Some(key) = st.visible.get(context) {
                     if let Some(plugin) = st.conns.get(&key.plugin) {
@@ -378,9 +457,18 @@ impl Host {
     }
 
     fn serve(&self, ws: &mut WebSocket<TcpStream>, role: &Role, rx: Receiver<String>) {
+        // PORTFIFINE_PLUGIN_TRACE=1 logs every message (for diagnosing a plugin).
+        let trace = std::env::var_os("PORTFIFINE_PLUGIN_TRACE").is_some();
+        let who = match role {
+            Role::Plugin(u) => u.clone(),
+            Role::Inspector(c) => format!("pi:{c}"),
+        };
         loop {
             match ws.read() {
                 Ok(Message::Text(t)) => {
+                    if trace {
+                        winsys::log::info(format!("[trace {who} >] {}", clip(t.as_str())));
+                    }
                     if let Some(msg) = parse(t.as_bytes()) {
                         self.handle(role, &msg);
                     }
@@ -397,6 +485,9 @@ impl Host {
                 Err(_) => return,
             }
             while let Ok(out) = rx.try_recv() {
+                if trace {
+                    winsys::log::info(format!("[trace {who} <] {}", clip(&out)));
+                }
                 if ws.send(Message::text(out)).is_err() {
                     return;
                 }
@@ -522,7 +613,7 @@ fn parse(bytes: &[u8]) -> Option<Value> {
 }
 
 fn clip(s: &str) -> String {
-    s.chars().take(200).collect()
+    s.chars().take(300).collect()
 }
 
 fn read_json(ws: &mut WebSocket<TcpStream>) -> Result<Value, String> {
@@ -535,6 +626,39 @@ fn read_json(ws: &mut WebSocket<TcpStream>) -> Result<Value, String> {
         };
         return parse(&bytes).ok_or_else(|| format!("not JSON: {}", clip(&String::from_utf8_lossy(&bytes))));
     }
+}
+
+/// `{}` (or nothing): a key whose settings page never ran.
+fn empty_settings(settings: &str) -> bool {
+    matches!(serde_json::from_str::<Value>(settings), Ok(Value::Object(m)) if m.is_empty()) || settings.trim().is_empty()
+}
+
+/// `titleParametersDidChange` with the default title style: some plugins only draw their key
+/// once they get it (e.g. Calendar), and StreamDock sends it right after `willAppear`.
+fn title_event(key: &PluginKey) -> String {
+    let settings: Value = serde_json::from_str(&key.settings).unwrap_or_else(|_| json!({}));
+    json!({
+        "action": key.action,
+        "event": "titleParametersDidChange",
+        "context": key.context,
+        "device": DEVICE_ID,
+        "payload": {
+            "settings": settings,
+            "coordinates": {"column": key.column, "row": key.row},
+            "state": key.state,
+            "title": "",
+            "titleParameters": {
+                "fontFamily": "",
+                "fontSize": 12,
+                "fontStyle": "Regular",
+                "fontUnderline": false,
+                "showTitle": true,
+                "titleAlignment": "middle",
+                "titleColor": "#ffffff"
+            }
+        }
+    })
+    .to_string()
 }
 
 /// keyDown / keyUp / willAppear / didReceiveSettings … for one key.
@@ -669,6 +793,8 @@ mod tests {
         let next = |ws: &mut WebSocket<TcpStream>| -> Value { serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap() };
         assert_eq!(next(&mut ws)["event"], "deviceDidConnect");
         assert_eq!(next(&mut ws)["event"], "willAppear");
+        // Then the default title style, which some plugins wait for before drawing.
+        assert_eq!(next(&mut ws)["event"], "titleParametersDidChange");
 
         // Wait until the host has the connection, then press the key.
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -691,5 +817,58 @@ mod tests {
         changed.settings = r#"{"v":4}"#.into();
         host.set_visible(vec![changed]);
         assert_eq!(next(&mut ws)["event"], "didReceiveSettings");
+    }
+    /// Runs the real installed plugins and shows what one of them sends for a key:
+    /// `PLUGIN_PROBE=<plugin uuid>;<action uuid> cargo test -p portfifine probe_real_plugin -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn probe_real_plugin() {
+        let spec = std::env::var("PLUGIN_PROBE").expect("PLUGIN_PROBE=<plugin>;<action>");
+        let (plugin, action) = spec.split_once(';').expect("plugin;action");
+        let (in_tx, in_rx) = mpsc::channel();
+        let host = Host::start_with(in_tx, Hub::new(), true).unwrap();
+        let probe = PluginKey {
+            plugin: plugin.into(),
+            action: action.into(),
+            context: "probe-ctx".into(),
+            settings: std::env::var("PLUGIN_SETTINGS").unwrap_or_else(|_| "{}".into()),
+            column: 0,
+            row: 0,
+            state: 0,
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !host.state.lock().unwrap().conns.contains_key(plugin) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(100));
+        }
+        println!("connected: {}", host.state.lock().unwrap().conns.contains_key(plugin));
+        host.set_visible(vec![probe.clone()]);
+        let mut images = 0;
+        let end = Instant::now() + Duration::from_secs(12);
+        while Instant::now() < end {
+            match in_rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(Input::Plugin(PluginUpdate::Image { image, .. })) => {
+                    images += 1;
+                    if images <= 3 {
+                        let bytes = image.as_ref().map(|b| b.len()).unwrap_or(0);
+                        println!("setImage #{images}: {bytes} bytes");
+                        if let Some(b) = image {
+                            let _ = std::fs::write(std::env::temp_dir().join(format!("probe-{images}.png")), &b[..]);
+                        }
+                    }
+                }
+                Ok(other) => println!("{other:?}"),
+                Err(_) => {}
+            }
+        }
+        println!("setImage total: {images}");
+        host.press(&probe, true);
+        host.press(&probe, false);
+        thread::sleep(Duration::from_secs(std::env::var("PLUGIN_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(3)));
+        while let Ok(m) = in_rx.try_recv() {
+            if !matches!(m, Input::Plugin(PluginUpdate::Image { .. })) {
+                println!("after press: {m:?}");
+            }
+        }
+        host.shutdown();
     }
 }

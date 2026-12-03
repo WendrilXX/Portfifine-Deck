@@ -12,17 +12,10 @@ pub enum PluginKind {
     Native,
     /// A Node.js script (needs node.exe).
     Node,
+    /// An HTML page (the StreamDock way): run in a hidden WebView by portfifine-inspector.
+    Html,
     /// Not runnable here (HTML-only plugin, macOS binary, missing file…).
     Unsupported,
-}
-
-/// Where a plugin is installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginSource {
-    Portfifine,
-    Fifine,
-    Elgato,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,7 +45,6 @@ pub struct PluginInfo {
     pub icon: Option<String>,
     pub dir: String,
     pub kind: PluginKind,
-    pub source: PluginSource,
     pub actions: Vec<PluginActionInfo>,
     /// Filled by the host: running, stopped or why it does not run.
     #[serde(default)]

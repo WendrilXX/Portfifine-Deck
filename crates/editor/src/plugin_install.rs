@@ -1,5 +1,6 @@
 //! Installs `.streamDeckPlugin` files (a zip with one `*.sdPlugin` folder) into Portfifine's
 //! plugin folder. The core is then asked to reload its plugin list.
+use deckcore::i18n::{tr, trf};
 
 use std::fs;
 use std::io;
@@ -11,17 +12,17 @@ pub fn plugins_dir() -> Option<PathBuf> {
 
 /// Returns the installed folder name (e.g. `com.example.tool.sdPlugin`).
 pub fn install(file: &Path) -> Result<String, String> {
-    let dest = plugins_dir().ok_or("APPDATA não definido")?;
+    let dest = plugins_dir().ok_or(tr("APPDATA não definido"))?;
     install_into(file, &dest)
 }
 
 fn install_into(file: &Path, dest: &Path) -> Result<String, String> {
-    let reader = fs::File::open(file).map_err(|e| format!("não foi possível abrir o arquivo: {e}"))?;
-    let mut zip = zip::ZipArchive::new(reader).map_err(|_| "o arquivo não é um plugin válido".to_string())?;
+    let reader = fs::File::open(file).map_err(|e| trf("não foi possível abrir o arquivo: {}", &[&e]))?;
+    let mut zip = zip::ZipArchive::new(reader).map_err(|_| deckcore::i18n::tr("o arquivo não é um plugin válido").to_string())?;
     let mut top: Option<String> = None;
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let Some(path) = entry.enclosed_name() else { return Err("o plugin contém caminhos inválidos".into()) };
+        let Some(path) = entry.enclosed_name() else { return Err(tr("o plugin contém caminhos inválidos").into()) };
         if let Some(Component::Normal(first)) = path.components().next() {
             let first = first.to_string_lossy().to_string();
             if first.to_lowercase().ends_with(".sdplugin") {
@@ -29,7 +30,7 @@ fn install_into(file: &Path, dest: &Path) -> Result<String, String> {
             }
         }
     }
-    let top = top.ok_or("o arquivo não contém uma pasta .sdPlugin")?;
+    let top = top.ok_or(tr("o arquivo não contém uma pasta .sdPlugin"))?;
     let staging = dest.join(format!("{top}.installing"));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
@@ -52,15 +53,15 @@ fn install_into(file: &Path, dest: &Path) -> Result<String, String> {
     })();
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging);
-        return Err(format!("falha ao extrair: {e}"));
+        return Err(trf("falha ao extrair: {}", &[&e]));
     }
     if !staging.join("manifest.json").is_file() {
         let _ = fs::remove_dir_all(&staging);
-        return Err("o plugin não tem manifest.json".into());
+        return Err(tr("o plugin não tem manifest.json").into());
     }
     let target = dest.join(&top);
     let _ = fs::remove_dir_all(&target);
-    fs::rename(&staging, &target).map_err(|e| format!("não foi possível instalar (o plugin está em uso?): {e}"))?;
+    fs::rename(&staging, &target).map_err(|e| trf("não foi possível instalar (o plugin está em uso?): {}", &[&e]))?;
     Ok(top)
 }
 

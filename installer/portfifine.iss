@@ -30,13 +30,27 @@ WizardStyle=modern
 CloseApplications=no
 
 [Languages]
+; The setup picks the Windows language; the app then follows it too (Sistema → Idioma).
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [CustomMessages]
 ptbr.AutoStart=Iniciar o Portfifine com o Windows (recomendado)
 ptbr.Options=Opções:
 ptbr.LaunchNow=Abrir o Portfifine agora
 ptbr.FifineNote=Importante: feche o fifine Control Deck antes de usar o Portfifine — os dois não podem controlar o deck ao mesmo tempo.
+ptbr.Configure=Configurar o fifine AmpliGame D6
+en.AutoStart=Start Portfifine with Windows (recommended)
+en.Options=Options:
+en.LaunchNow=Open Portfifine now
+en.FifineNote=Important: close fifine Control Deck before using Portfifine — both cannot control the deck at the same time.
+en.Configure=Set up the fifine AmpliGame D6
+es.AutoStart=Iniciar Portfifine con Windows (recomendado)
+es.Options=Opciones:
+es.LaunchNow=Abrir Portfifine ahora
+es.FifineNote=Importante: cierra fifine Control Deck antes de usar Portfifine — los dos no pueden controlar el deck al mismo tiempo.
+es.Configure=Configurar el fifine AmpliGame D6
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:Options}"
@@ -50,7 +64,7 @@ Source: "..\third_party\libspotifyctl\libspotifyctl.dll"; DestDir: "{app}"; Flag
 Source: "..\third_party\libspotifyctl\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-libspotifyctl.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Portfifine"; Filename: "{app}\portfifine-editor.exe"; Comment: "Configurar o fifine AmpliGame D6"
+Name: "{autoprograms}\Portfifine"; Filename: "{app}\portfifine-editor.exe"; Comment: "{cm:Configure}"
 Name: "{autodesktop}\Portfifine"; Filename: "{app}\portfifine-editor.exe"; Tasks: desktopicon
 
 [Registry]
@@ -59,6 +73,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\portfifine-editor.exe"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Plugin web cache (a regenerable cache, not user data). Older builds kept it in the app folder.
+Type: filesandordirs; Name: "{localappdata}\Portfifine\WebView2"
+Type: filesandordirs; Name: "{app}\portfifine-inspector.exe.WebView2"
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM portfifine-editor.exe"; Flags: runhidden; RunOnceId: "StopEditor"

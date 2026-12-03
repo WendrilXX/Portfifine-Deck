@@ -1,0 +1,637 @@
+# Traducciones al español: portugués<TAB>español
+Volume +	Volumen +
+Volume −	Volumen −
+Mudo	Silencio
+Microfone	Micrófono
+Volume exato	Volumen exacto
+Área de trabalho	Escritorio
+Gerenciador de Tarefas	Administrador de tareas
+Explorador de Arquivos	Explorador de archivos
+Calculadora	Calculadora
+Configurações	Configuración
+Captura de tela	Captura de pantalla
+Bloquear o PC	Bloquear el PC
+Suspender o PC	Suspender el PC
+Clique	Clic
+Clique direito	Clic derecho
+Clique do meio	Clic central
+Duplo clique	Doble clic
+Rolar para cima	Desplazar arriba
+Rolar para baixo	Desplazar abajo
+Mover o cursor	Mover el cursor
+Atalho	Atajo
+Abrir	Abrir
+Texto	Texto
+Brilho {}%	Brillo {}%
+Brilho {}	Brillo {}
+Volume {}%	Volumen {}%
+Som	Sonido
+Parar sons	Detener sonidos
+Plugin	Plugin
+Desligar tela	Apagar pantalla
+Fechar	Cerrar
+Fechar {}	Cerrar {}
+Próxima	Siguiente
+Anterior	Anterior
+Parar	Detener
+Tocando agora	Reproduciendo
+Sequência	Secuencia
+Aleatória	Aleatoria
+Em ciclo	En ciclo
+Carrossel	Carrusel
+Voltar	Volver
+Pág. {}	Pág. {}
+MIC OFF	MIC OFF
+MIC ON	MIC ON
+SEM MIC	SIN MIC
+SOM {}%	SONIDO {}%
+VOL+ {}%	VOL+ {}%
+VOL− {}%	VOL− {}%
+VOL {}%	VOL {}%
+● REC	● REC
+AO VIVO	EN VIVO
+SALVAR REPLAY	GUARDAR REPLAY
+ESTÚDIO	ESTUDIO
+Perfil {}	Perfil {}
+Digite um atalho, por exemplo ctrl+shift+m	Escribe un atajo, por ejemplo ctrl+shift+m
+Tecla desconhecida: "{}"	Tecla desconocida: "{}"
+Loja	Tienda
+Tecla {}	Tecla {}
+Automático (Windows)	Automático (Windows)
+Tecla {} de {}	Tecla {} de {}
+Padrão	Predeterminado
+Gravar	Grabar
+Pausar gravação	Pausar grabación
+Transmitir	Transmitir
+Câmera virtual	Cámara virtual
+Replay buffer	Búfer de repetición
+Salvar replay	Guardar repetición
+Modo estúdio	Modo estudio
+Captura do OBS	Captura de OBS
+Cena	Escena
+Fonte	Fuente
+Áudio	Audio
+Sistema	Sistema
+OBS Studio	OBS Studio
+Mouse	Ratón
+Mídia do Windows	Multimedia de Windows
+Spotify	Spotify
+Deck	Deck
+Avançado	Avanzado
+Atalho de teclado	Atajo de teclado
+Envia uma combinação como Ctrl+Shift+M	Envía una combinación como Ctrl+Shift+M
+Abre um site, arquivo, pasta ou programa	Abre un sitio, archivo, carpeta o programa
+Digitar texto	Escribir texto
+Escreve um texto na janela em foco	Escribe un texto en la ventana activa
+Fechar programa	Cerrar programa
+Fecha um programa aberto, como o X da janela	Cierra un programa abierto, como la X de la ventana
+Comando do Windows	Comando de Windows
+Muta/desmuta o microfone e mostra o estado na tecla	Silencia/activa el micrófono y muestra el estado en la tecla
+Muta/desmuta o som do PC e mostra o estado	Silencia/activa el sonido del PC y muestra el estado
+Deixa o volume do Windows num nível escolhido	Deja el volumen de Windows en un nivel elegido
+Volume do Windows; a tecla mostra o nível	Volumen de Windows; la tecla muestra el nivel
+Tocar som	Reproducir sonido
+Toca um arquivo de áudio (soundboard)	Reproduce un archivo de audio (soundboard)
+Para todos os sons tocando	Detiene todos los sonidos
+Inicia/para a gravação; a tecla fica vermelha gravando	Inicia/detiene la grabación; la tecla se pone roja al grabar
+Inicia/para a transmissão; vermelha ao vivo	Inicia/detiene la transmisión; roja en vivo
+Salva um PNG da cena atual em Imagens	Guarda un PNG de la escena actual en Imágenes
+Comando do OBS Studio	Comando de OBS Studio
+Trocar de cena	Cambiar de escena
+Vai para uma cena; a tecla acende na cena atual	Va a una escena; la tecla se ilumina en la escena actual
+Mostrar/ocultar fonte	Mostrar/ocultar fuente
+Liga e desliga uma fonte (webcam, overlay…)	Activa y desactiva una fuente (webcam, overlay…)
+Mutar áudio	Silenciar audio
+Muta uma fonte de áudio do OBS (mic, desktop…)	Silencia una fuente de audio de OBS (mic, escritorio…)
+Simula o mouse	Simula el ratón
+Tecla de mídia do Windows	Tecla multimedia de Windows
+Mostra a capa e a música atual	Muestra la portada y la canción actual
+Controle local do app do Spotify	Control local de la app de Spotify
+Pasta	Carpeta
+Abre mais 14 teclas; a tecla 1 vira Voltar	Abre 14 teclas más; la tecla 1 pasa a ser Volver
+Trocar perfil	Cambiar perfil
+Mostra outro perfil no deck	Muestra otro perfil en el deck
+Página anterior	Página anterior
+Volta uma página do perfil	Retrocede una página del perfil
+Próxima página	Página siguiente
+Vai para a próxima página do perfil	Va a la página siguiente del perfil
+Ir para a página	Ir a la página
+Vai direto para uma página escolhida	Va directo a una página elegida
+Indicador de página	Indicador de página
+Mostra "2/3"; ao tocar, vai para a próxima página	Muestra "2/3"; al pulsar, va a la página siguiente
+Brilho	Brillo
+Aumenta, diminui ou fixa o brilho do deck	Sube, baja o fija el brillo del deck
+Desligar a tela	Apagar la pantalla
+Apaga as teclas até o próximo toque	Apaga las teclas hasta la próxima pulsación
+Timer	Temporizador
+Contagem regressiva na tecla; tocar inicia e pausa	Cuenta regresiva en la tecla; pulsar inicia y pausa
+Ação aleatória	Acción aleatoria
+Cada toque executa uma ação sorteada da lista	Cada pulsación ejecuta una acción al azar de la lista
+Cada toque executa a próxima ação da lista	Cada pulsación ejecuta la siguiente acción de la lista
+A tecla troca de ação sozinha; o toque executa a que aparece	La tecla cambia de acción sola; la pulsación ejecuta la que aparece
+Multi-ação	Multiacción
+Vários passos em sequência, com esperas	Varios pasos en secuencia, con esperas
+Alternar	Alternar
+Alterna entre duas ações a cada toque (ex.: mic on/off)	Alterna entre dos acciones en cada pulsación (ej.: mic on/off)
+Mídia	Multimedia
+Windows	Windows
+Cena do OBS	Escena de OBS
+Esperar	Esperar
+Texto a digitar	Texto a escribir
+mm:ss, ex.: 5:00	mm:ss, ej.: 5:00
+programa.exe, ex.: chrome.exe	programa.exe, ej.: chrome.exe
+x, y (pixels da tela)	x, y (píxeles de la pantalla)
+Nome da cena no OBS	Nombre de la escena en OBS
+Nome do áudio no OBS	Nombre del audio en OBS
+Título na tecla	Título en la tecla
+Título no 2º estado	Título en el 2.º estado
+Argumentos (opcional), ex.: --incognito	Argumentos (opcional), ej.: --incognito
+Abrir {}	Abrir {}
+Página {}	Página {}
+Esperar {} ms	Esperar {} ms
+este pacote é de outro app	este paquete es de otra app
+APPDATA não definido	APPDATA no está definido
+não foi possível abrir o arquivo: {}	no se pudo abrir el archivo: {}
+o arquivo não é um pacote de ícones válido	el archivo no es un paquete de iconos válido
+o pacote contém caminhos inválidos	el paquete contiene rutas no válidas
+o arquivo não contém uma pasta .sdIconPack	el archivo no contiene una carpeta .sdIconPack
+falha ao extrair: {}	error al extraer: {}
+o pacote não tem manifest.json válido	el paquete no tiene un manifest.json válido
+o arquivo não é um perfil válido	el archivo no es un perfil válido
+o perfil tem arquivos demais	el perfil tiene demasiados archivos
+o perfil contém caminhos inválidos	el perfil contiene rutas no válidas
+o perfil é grande demais	el perfil es demasiado grande
+o perfil não tem teclas	el perfil no tiene teclas
+Perfil importado	Perfil importado
+caminho do app desconhecido	ruta de la app desconocida
+não foi possível iniciar {}: {}	no se pudo iniciar {}: {}
+o núcleo não enviou o estado inicial	el núcleo no envió el estado inicial
+o arquivo não é um plugin válido	el archivo no es un plugin válido
+o plugin contém caminhos inválidos	el plugin contiene rutas no válidas
+o arquivo não contém uma pasta .sdPlugin	el archivo no contiene una carpeta .sdPlugin
+o plugin não tem manifest.json	el plugin no tiene manifest.json
+não foi possível instalar (o plugin está em uso?): {}	no se pudo instalar (¿el plugin está en uso?): {}
+não foi possível criar o arquivo: {}	no se pudo crear el archivo: {}
+não foi possível ler {}: {}	no se pudo leer {}: {}
+o arquivo não é um perfil do Portfifine	el archivo no es un perfil de Portfifine
+perfil inválido: {}	perfil no válido: {}
+o arquivo contém caminhos inválidos	el archivo contiene rutas no válidas
+resposta inválida da loja	respuesta no válida de la tienda
+arquivo maior que o permitido	archivo más grande de lo permitido
+a loja não respondeu ({})	la tienda no respondió ({})
+endereço do arquivo não permitido	dirección de archivo no permitida
+falha ao baixar ({})	error al descargar ({})
+download incompleto	descarga incompleta
+Buscar na loja…	Buscar en la tienda…
+Por {} · 	Por {} ·
+Instalar o plugin "{}"?	¿Instalar el plugin "{}"?
+Instalar	Instalar
+Cancelar	Cancelar
+Loja: perfil "{}" adicionado ({} teclas)	Tienda: perfil "{}" añadido ({} teclas)
+⚠ Sem ação no Portfifine (mantidas só com imagem/título): {}	⚠ Sin acción en Portfifine (se mantienen solo con imagen/título): {}
+ · {} sem equivalente (veja o registro)	 · {} sin equivalente (ver el registro)
+Perfil "{}" adicionado e ativado ({}){}	Perfil "{}" añadido y activado ({}){}
+Loja: plugin "{}" instalado	Tienda: plugin "{}" instalado
+Plugin "{}" instalado: as ações já estão na biblioteca	Plugin "{}" instalado: sus acciones ya están en la biblioteca
+Loja: pacote "{}" instalado	Tienda: paquete "{}" instalado
+Pacote "{}" instalado: veja na aba Ícones	Paquete "{}" instalado: míralo en la pestaña Iconos
+"{}" não foi instalado: {}	"{}" no se instaló: {}
+Plugins	Plugins
+Ícones	Iconos
+Perfis	Perfiles
+Voltar ao deck	Volver al deck
+Mais baixados	Más descargados
+Mais recentes	Más recientes
+Buscar a lista de novo	Volver a cargar la lista
+Carregando a loja…	Cargando la tienda…
+Não foi possível abrir a loja	No se pudo abrir la tienda
+Tentar de novo	Reintentar
+Todas ({})	Todas ({})
+Sem conexão com a loja: mostrando a última lista salva.	Sin conexión con la tienda: se muestra la última lista guardada.
+Perfis prontos da Mirabox. Cada um vira um perfil novo no Portfifine; nada do que você já tem é alterado.	Perfiles listos de Mirabox. Cada uno se convierte en un perfil nuevo en Portfifine; no se cambia nada de lo que ya tienes.
+Catálogo da Mirabox (o mesmo da loja da Fifine). Os arquivos só vêm do servidor oficial deles, por HTTPS.	Catálogo de Mirabox (el mismo de la tienda de Fifine). Los archivos solo vienen de su servidor oficial, por HTTPS.
+Nada encontrado.	No se encontró nada.
+Preparando…	Preparando…
+Adicionado	Añadido
+Instalado	Instalado
+Falhou	Falló
+Atualizar	Actualizar
+Você tem a versão {}; a loja tem a {}	Tienes la versión {}; la tienda tiene la {}
+Adicionar	Añadir
+por {}	por {}
+Ajuda	Ayuda
+N3 · 6 teclas e botões	N3 · 6 teclas y perillas
+Buscar ação…	Buscar acción…
+Buscar ícone…	Buscar icono…
+Buscar plugin…	Buscar plugin…
+Nome do perfil	Nombre del perfil
+programa.exe (ex.: obs64.exe)	programa.exe (ej.: obs64.exe)
+Senha do servidor WebSocket	Contraseña del servidor WebSocket
+Deck conectado	Deck conectado
+O fifine Control Deck está usando o deck	La app fifine Control Deck está usando el deck
+Deck desconectado	Deck desconectado
+OBS conectado (websocket {})	OBS conectado (websocket {})
+⚠ O fifine Control Deck está aberto e também controla o deck	⚠ La app fifine Control Deck está abierta y también controla el deck
+⚠ O núcleo parou; reiniciando…	⚠ El núcleo se detuvo; reiniciando…
+Núcleo reiniciado	Núcleo reiniciado
+fifine Control Deck fechado; conectando ao deck…	fifine Control Deck cerrado; conectando al deck…
+O fifine Control Deck já estava fechado	fifine Control Deck ya estaba cerrado
+Tecla {} copiada	Tecla {} copiada
+Alteração desfeita	Cambio deshecho
+Página {} restaurada	Página {} restaurada
+Perfil "{}" restaurado	Perfil "{}" restaurado
+⚠ {}	⚠ {}
+Remover a página {}?	¿Eliminar la página {}?
+será apagada	se borrará
+serão apagadas	se borrarán
+Remover página	Eliminar página
+Página {} removida	Página {} eliminada
+página	página
+páginas	páginas
+Remover o perfil "{}"?	¿Eliminar el perfil "{}"?
+Remover perfil	Eliminar perfil
+Perfil "{}" removido	Perfil "{}" eliminado
+Usar imagem	Usar imagen
+Escolher	Elegir
+AmpliGame D6{}	AmpliGame D6{}
+Procurando o deck…	Buscando el deck…
+Reiniciando o núcleo…	Reiniciando el núcleo…
+O fifine Control Deck também está controlando o deck	La app fifine Control Deck también está controlando el deck
+⚡ trocado pelo app em foco	⚡ cambiado por la app activa
+⚡ automático	⚡ automático
+Perfil no deck · {} no total	Perfil en el deck · {} en total
+Perfil	Perfil
+Deck Studio	Deck Studio
+Salvo automaticamente: cada mudança é gravada na hora e fechar a janela não perde nada	Guardado automático: cada cambio se guarda al momento y cerrar la ventana no pierde nada
+Fechar a Fifine	Cerrar Fifine
+← Sair da pasta	← Salir de la carpeta
+Voltar (Esc)	Volver (Esc)
+Dentro de uma pasta	Dentro de una carpeta
+Editar página	Editar página
+Duplicar, mover, fundo da página e remover	Duplicar, mover, fondo de la página y eliminar
+As páginas voltam ao sair da pasta	Las páginas vuelven al salir de la carpeta
+Página anterior (PgUp)	Página anterior (RePág)
+Página {} de {}	Página {} de {}
+Próxima página (PgDn)	Página siguiente (AvPág)
+Nova página depois desta	Nueva página después de esta
++ Página	+ Página
+Usar como fundo	Usar como fondo
+Página duplicada	Página duplicada
+Salvar	Guardar
+Renomear	Renombrar
+Novo perfil	Nuevo perfil
+Configurar perfil…	Configurar perfil…
+Testar	Probar
+Copiar	Copiar
+Colar	Pegar
+Limpar tecla	Limpiar tecla
+Nenhum programa com janela aberto	Ningún programa con ventana abierta
+Todos os pacotes ({})	Todos los paquetes ({})
+Duplicar página	Duplicar página
+Mover para a esquerda	Mover a la izquierda
+Mover para a direita	Mover a la derecha
+Trocar fundo…	Cambiar fondo…
+Fundo da página…	Fondo de la página…
+Tirar o fundo	Quitar el fondo
+Remover página…	Eliminar página…
+Desfazer	Deshacer
+Ações	Acciones
+Ações (Ctrl+1)	Acciones (Ctrl+1)
+Ícones (Ctrl+2)	Iconos (Ctrl+2)
+Plugins (Ctrl+3)	Plugins (Ctrl+3)
+Perfil (Ctrl+4)	Perfil (Ctrl+4)
+Sistema (Ctrl+5)	Sistema (Ctrl+5)
+ ({})	 ({})
+Clique na ação que a tecla {} faz ao segurar	Haz clic en la acción que la tecla {} ejecuta al mantenerla
+Nenhuma ação nativa encontrada. Há {} em Plugins.	No se encontró ninguna acción nativa. Hay {} en Plugins.
+Nenhuma ação encontrada.	No se encontró ninguna acción.
+Nenhum plugin ativo. Plugins trazem ações de outros programas (Discord, OBS, VS Code…).	Ningún plugin activo. Los plugins traen acciones de otros programas (Discord, OBS, VS Code…).
+Nenhuma ação de plugin encontrada. Há {} em Nativas.	No se encontró ninguna acción de plugin. Hay {} en Nativas.
+Arquivo…	Archivo…
+Instalar um arquivo .streamDeckPlugin	Instalar un archivo .streamDeckPlugin
+Nenhum plugin instalado. Pegue um na Loja ou instale um arquivo .streamDeckPlugin.	Ningún plugin instalado. Consigue uno en la Tienda o instala un archivo .streamDeckPlugin.
+Nenhum plugin encontrado.	No se encontró ningún plugin.
+Ativado	Activado
+Desinstalar…	Desinstalar…
+1 ação	1 acción
+v{} · {}	v{} · {}
+por {} · v{} · {}	por {} · v{} · {}
+Instalando…	Instalando…
+Plugin {} instalado: as ações já estão na biblioteca	Plugin {} instalado: sus acciones ya están en la biblioteca
+Desinstalar o plugin "{}"?	¿Desinstalar el plugin "{}"?
+As teclas que usam este plugin ficam sem ação até ele ser instalado de novo.	Las teclas que usan este plugin quedan sin acción hasta que se instale de nuevo.
+Desinstalar	Desinstalar
+Não foi possível abrir a configuração do plugin: {}	No se pudo abrir la configuración del plugin: {}
+Importar	Importar
+Pacote "{}" importado	Paquete "{}" importado
+Pacote não importado: {}	Paquete no importado: {}
+Remover o pacote "{}"?	¿Eliminar el paquete "{}"?
+As teclas que usam ícones dele ficam sem imagem. Dá para instalar de novo pela Loja.	Las teclas que usan sus iconos se quedan sin imagen. Se puede instalar de nuevo desde la Tienda.
+Remover	Eliminar
+Pacote "{}" removido	Paquete "{}" eliminado
+Não foi possível remover "{}": {}	No se pudo eliminar "{}": {}
+Pacote	Paquete
+Importando…	Importando…
+Baixar pacotes de ícones	Descargar paquetes de iconos
+Importar um arquivo .streamDeckIconPack	Importar un archivo .streamDeckIconPack
+Remover "{}"…	Eliminar "{}"…
+Nenhum pacote ainda. Pegue um na Loja ou importe um arquivo .streamDeckIconPack (os do Marketplace da Elgato funcionam).	Aún no hay paquetes. Consigue uno en la Tienda o importa un archivo .streamDeckIconPack (los del Marketplace de Elgato funcionan).
+Ver todos	Ver todos
+Mostrando {} de {}. Busque para achar outros.	Mostrando {} de {}. Busca para encontrar otros.
+Nenhum ícone encontrado.	No se encontró ningún icono.
+Importando perfis…	Importando perfiles…
+Nenhum perfil da Fifine ou do Elgato encontrado neste PC	No se encontró ningún perfil de Fifine o Elgato en este PC
+Perfil "{}" importado ({})	Perfil "{}" importado ({})
+ · {} sem equivalente (veja Sistema → Eventos)	 · {} sin equivalente (ver Sistema → Eventos)
+1 perfil importado	1 perfil importado
+Escolher programa	Elegir programa
+1 página	1 página
+ · trocado agora pelo app em foco	 · cambiado ahora por la app activa
+O deck mostra este perfil ao ligar. Para trocar, abra outro perfil e marque nele.	El deck muestra este perfil al encenderse. Para cambiarlo, abre otro perfil y márcalo allí.
+Mostrar este perfil quando o deck liga.	Mostrar este perfil cuando el deck se enciende.
+Perfil inicial	Perfil inicial
+Tirar	Quitar
+Quando um destes programas estiver em foco, o deck troca para este perfil e volta ao sair dele.	Cuando uno de estos programas está activo, el deck cambia a este perfil y vuelve al salir de él.
+Nenhum programa: este perfil só muda quando você escolhe.	Ningún programa: este perfil solo cambia cuando lo eliges.
+Escolher entre os programas abertos agora	Elegir entre los programas abiertos ahora
+Programas abertos	Programas abiertos
+Adiciona o nome digitado (Enter também)	Añade el nombre escrito (Enter también)
+Procurar .exe…	Buscar .exe…
+Duplicar	Duplicar
+Perfil duplicado	Perfil duplicado
+Remover…	Eliminar…
+Nome	Nombre
+Troca automática	Cambio automático
+Organizar · {} de {}	Organizar · {} de {}
+Adicionar perfis	Añadir perfiles
+Da Fifine / Elgato	De Fifine / Elgato
+Traz os perfis do fifine Control Deck e do Elgato Stream Deck deste PC	Trae los perfiles de fifine Control Deck y Elgato Stream Deck de este PC
+Um arquivo .portfifine exportado de outro PC	Un archivo .portfifine exportado de otro PC
+Tudo entra como perfil novo; nada do que você já tem é alterado.	Todo entra como perfil nuevo; no se cambia nada de lo que ya tienes.
+Compartilhar	Compartir
+Exportar este perfil…	Exportar este perfil…
+Gera um arquivo .portfifine com teclas, imagens, GIFs e sons: serve de backup ou para levar a outro PC.	Crea un archivo .portfifine con teclas, imágenes, GIFs y sonidos: sirve de copia de seguridad o para llevar a otro PC.
+Perfil "{}" exportado para {}	Perfil "{}" exportado a {}
+Não foi possível exportar: {}	No se pudo exportar: {}
+Perfil "{}" importado e ativado	Perfil "{}" importado y activado
+A porta do OBS precisa ser um número entre 1 e 65535 ("{}" não é). O padrão é 4455.	El puerto de OBS debe ser un número entre 1 y 65535 ("{}" no lo es). El predeterminado es 4455.
+Desligado	Desactivado
+Conectado (obs-websocket {})	Conectado (obs-websocket {})
+Conectando…	Conectando…
+Endereço	Dirección
+Porta	Puerto
+Senha	Contraseña
+Ocultar a senha	Ocultar la contraseña
+Mostrar a senha	Mostrar la contraseña
+Salvar e reconectar	Guardar y reconectar
+Conectar	Conectar
+Desligar	Desactivar
+No OBS: Ferramentas → Configurações do servidor WebSocket → ative e copie a senha. Ela fica salva só neste PC.	En OBS: Herramientas → Ajustes del servidor WebSocket → actívalo y copia la contraseña. Solo se guarda en este PC.
+Conectado, mas o app da Fifine também está aberto	Conectado, pero la app de Fifine también está abierta
+Conectado	Conectado
+Procurando… confira o cabo USB	Buscando… revisa el cable USB
+O app da Fifine está usando o deck	La app de Fifine está usando el deck
+fifine AmpliGame D6	fifine AmpliGame D6
+Número de série: {}	Número de serie: {}
+Firmware: {}	Firmware: {}
+Quando o app da Fifine abrir, perguntar se pode fechá-lo (os dois juntos fazem o deck piscar).	Cuando se abra la app de Fifine, preguntar si se puede cerrar (las dos juntas hacen parpadear el deck).
+Avisar	Avisar
+Não foi possível salvar o aviso da Fifine: {}	No se pudo guardar el aviso de Fifine: {}
+Vários decks conectados — escolha qual usar:	Varios decks conectados — elige cuál usar:
+Abrir pasta de dados	Abrir carpeta de datos
+%APPDATA%\Portfifine: perfis, imagens, ícones, plugins e registros	%APPDATA%\Portfifine: perfiles, imágenes, iconos, plugins y registros
+Restaurar padrão…	Restaurar valores predeterminados…
+Cópia de {}	Copia de {}
+Voltar para esta cópia	Volver a esta copia
+Cópias de segurança, criadas ao restaurar o padrão:	Copias de seguridad, creadas al restaurar los valores predeterminados:
+Voltar para esta cópia de segurança?	¿Volver a esta copia de seguridad?
+Os perfis, páginas e teclas de agora são trocados pelos da cópia. Antes disso, o estado atual também é salvo como cópia.	Los perfiles, páginas y teclas actuales se reemplazan por los de la copia. Antes, el estado actual también se guarda como copia.
+Restaurar cópia	Restaurar copia
+Não foi possível ler a cópia: {}	No se pudo leer la copia: {}
+A cópia está danificada: {}	La copia está dañada: {}
+Cópia de segurança restaurada	Copia de seguridad restaurada
+Restaurar o Portfifine para o padrão?	¿Restaurar Portfifine a los valores predeterminados?
+Todos os perfis, páginas e teclas serão apagados. A conexão do OBS, a rotação e o deck escolhido são mantidos. Uma cópia de segurança é salva na pasta do app.	Se borrarán todos los perfiles, páginas y teclas. La conexión de OBS, la rotación y el deck elegido se mantienen. Se guarda una copia de seguridad en la carpeta de la app.
+Restaurar	Restaurar
+Cópia de segurança: {}	Copia de seguridad: {}
+Configurações restauradas. Para voltar, use a cópia de segurança em Sistema → Aparelho	Configuración restaurada. Para volver, usa la copia de seguridad en Sistema → Dispositivo
+Configurações restauradas	Configuración restaurada
+Normal	Normal
+Para usar o deck de lado ou de cabeça para baixo; imagens e toques giram junto.	Para usar el deck de lado o boca abajo; las imágenes y pulsaciones giran también.
+Nenhum evento ainda	Aún no hay eventos
+Idioma	Idioma
+Automático segue o idioma do Windows. Os campos de busca e o menu da bandeja mudam ao reabrir o Portfifine.	Automático sigue el idioma de Windows. Los campos de búsqueda y el menú de la bandeja cambian al reabrir Portfifine.
+Desligar a tela após	Apagar la pantalla después de
+Rotação do deck	Rotación del deck
+Aparelho	Dispositivo
+Iniciar com o Windows	Iniciar con Windows
+O deck funciona assim que o Windows liga. Também dá para mudar pelo menu do ícone da bandeja.	El deck funciona en cuanto Windows se inicia. También se puede cambiar desde el menú del icono de la bandeja.
+Ligado	Activado
+Não foi possível mudar o início com o Windows: {}	No se pudo cambiar el inicio con Windows: {}
+Abre esta janela junto com o Windows.	Abre esta ventana junto con Windows.
+Começa minimizado, só com o ícone na bandeja.	Empieza minimizado, solo con el icono en la bandeja.
+Abrir o editor	Abrir el editor
+Fechar esta janela não para o deck: ele continua funcionando pelo ícone da bandeja, usando pouca memória.	Cerrar esta ventana no detiene el deck: sigue funcionando desde el icono de la bandeja, usando poca memoria.
+Dados	Datos
+Sobre	Acerca de
+Portfifine {}	Portfifine {}
+Abrir registros	Abrir registros
+Arquivos de registro para diagnosticar problemas	Archivos de registro para diagnosticar problemas
+Eventos	Eventos
+Limpar	Limpiar
+Sem ação	Sin acción
+ · segurar: {}	 · mantener: {}
+▶ Testar	▶ Probar
+Executa a ação agora, como se a tecla fosse apertada	Ejecuta la acción ahora, como si se pulsara la tecla
+Tira ação, imagem e texto (Del). Ctrl+Z desfaz.	Quita acción, imagen y texto (Supr). Ctrl+Z deshace.
+Atalhos do teclado	Atajos de teclado
+Configurar	Configurar
+As configurações da ação escolhida, ao apertar e ao segurar	La configuración de la acción elegida, al pulsar y al mantener
+Visual	Aspecto
+Texto, imagem e cor da tecla	Texto, imagen y color de la tecla
+Dentro de uma pasta, a tecla 1 é sempre "Voltar". Use as outras 14 teclas.	Dentro de una carpeta, la tecla 1 siempre es "Volver". Usa las otras 14 teclas.
+AO SEGURAR	AL MANTENER
+Opcional: manter a tecla pressionada por meio segundo faz uma segunda ação.	Opcional: mantener la tecla pulsada medio segundo ejecuta una segunda acción.
++ Ação ao segurar	+ Acción al mantener
+Auto	Auto
+Topo	Arriba
+Meio	Centro
+Base	Abajo
+Tamanho da letra: o maior que cabe na tecla	Tamaño de letra: el mayor que cabe en la tecla
+Tamanho da letra: {} px numa tecla de 128 px	Tamaño de letra: {} px en una tecla de 128 px
+Automática (contrasta com o fundo)	Automático (contrasta con el fondo)
+Branco	Blanco
+Preto	Negro
+Amarelo	Amarillo
+Vermelho	Rojo
+Verde	Verde
+Azul	Azul
+Com	Con
+Contorno escuro atrás do texto: fica legível sobre qualquer imagem	Contorno oscuro detrás del texto: legible sobre cualquier imagen
+Sem	Sin
+Só a letra, sem contorno nem faixa escura	Solo las letras, sin contorno ni franja oscura
+Posição	Posición
+Tamanho	Tamaño
+Cor	Color
+Contorno	Contorno
+Sem imagem · PNG, JPG, GIF ou SVG	Sin imagen · PNG, JPG, GIF o SVG
+Galeria	Galería
+Escolher entre os pacotes de ícones	Elegir entre los paquetes de iconos
+Imagem	Imagen
+Cor de fundo	Color de fondo
+GIFs animam no deck. Para uma imagem atrás de todas as teclas, use Editar página → Fundo da página.	Los GIF se animan en el deck. Para una imagen detrás de todas las teclas, usa Editar página → Fondo de la página.
+Escolha uma ação na lista à direita	Elige una acción en la lista de la derecha
+Arraste a ação até a tecla, ou clique nela com esta tecla selecionada. As configurações dela aparecem aqui.	Arrastra la acción hasta la tecla, o haz clic en ella con esta tecla seleccionada. Su configuración aparece aquí.
+Escolha na lista à direita a ação ao segurar	Elige en la lista de la derecha la acción al mantener
+Clique numa ação da lista: ela roda quando você mantém esta tecla pressionada por meio segundo (ex.: tocar = Play/Pause, segurar = Próxima música).	Haz clic en una acción de la lista: se ejecuta cuando mantienes esta tecla medio segundo (ej.: pulsar = Play/Pause, mantener = Siguiente canción).
+Já usava o app da Fifine? Em Perfil → Importar da Fifine, suas teclas vêm prontas.	¿Usabas la app de Fifine? En Perfil → Importar de Fifine, tus teclas llegan listas.
+AO APERTAR	AL PULSAR
+AO SEGURAR (MEIO SEGUNDO)	AL MANTENER (MEDIO SEGUNDO)
+Escolher outra ação na lista (Ctrl+F)	Elegir otra acción en la lista (Ctrl+F)
+Trocar ação	Cambiar acción
+Tirar ação	Quitar acción
+Executa todos os passos em ordem, com as esperas.	Ejecuta todos los pasos en orden, con las esperas.
+Cada toque executa uma das ações, sorteada. Esperas são ignoradas.	Cada pulsación ejecuta una de las acciones, al azar. Las esperas se ignoran.
+Cada toque executa a próxima ação; depois da última, volta à primeira. A tecla mostra a próxima.	Cada pulsación ejecuta la siguiente acción; después de la última, vuelve a la primera. La tecla muestra la siguiente.
+A tecla mostra uma ação por vez e troca sozinha; o toque executa a que aparece.	La tecla muestra una acción a la vez y cambia sola; la pulsación ejecuta la que aparece.
+Trocar a cada	Cambiar cada
+1º toque	1.ª pulsación
+2º toque	2.ª pulsación
+Aparência no 2º estado	Aspecto en el 2.º estado
+Trocar imagem	Cambiar imagen
+Imagem…	Imagen…
+Abrir pasta	Abrir carpeta
+Clique duas vezes na tecla para entrar. Dentro, a tecla 1 vira Voltar.	Haz doble clic en la tecla para entrar. Dentro, la tecla 1 pasa a ser Volver.
+Esta ação não tem nada para configurar. Para outra, escolha na lista à direita.	Esta acción no tiene nada que configurar. Para otra, elígela en la lista de la derecha.
+Leva para o perfil	Lleva al perfil
+Leva para a página	Lleva a la página
+Escolha para qual perfil esta tecla leva.	Elige a qué perfil lleva esta tecla.
+Crie outro perfil (o + no topo) para esta tecla levar até ele.	Crea otro perfil (el + de arriba) para que esta tecla lleve a él.
+O OBS ainda não está ligado ao Portfifine: ative em Sistema → OBS Studio.	OBS aún no está conectado a Portfifine: actívalo en Sistema → OBS Studio.
+O OBS não está aberto agora; a tecla funciona assim que ele abrir.	OBS no está abierto ahora; la tecla funciona en cuanto se abra.
+Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).	Usa los dispositivos predeterminados de Windows. La tecla muestra el estado actual, aunque cambie desde fuera (Discord, teclado…).
+O próximo toque em qualquer tecla só acende o deck de novo.	La próxima pulsación en cualquier tecla solo vuelve a encender el deck.
+Atalho válido	Atajo válido
+● Aperte as teclas… (Esc cancela)	● Pulsa las teclas… (Esc cancela)
+● Gravar	● Grabar
+Procurar…	Buscar…
+Argumentos só valem para programas (.exe). Ex.: chrome.exe com --incognito abre uma janela anônima.	Los argumentos solo valen para programas (.exe). Ej.: chrome.exe con --incognito abre una ventana privada.
+Apertar Enter no final	Pulsar Enter al final
+Digita na janela que estiver em foco. Com Enter, serve para mandar mensagens no chat, buscas e comandos.	Escribe en la ventana activa. Con Enter, sirve para enviar mensajes de chat, búsquedas y comandos.
+Quanto muda a cada toque	Cuánto cambia en cada pulsación
+Deixar o volume em	Dejar el volumen en
+Usa a saída de som padrão do Windows. A tecla mostra o volume atual.	Usa la salida de sonido predeterminada de Windows. La tecla muestra el volumen actual.
+Volume	Volumen
+WAV, MP3, OGG ou FLAC. Vários sons podem tocar juntos; use "Parar sons" para cortar.	WAV, MP3, OGG o FLAC. Varios sonidos pueden sonar juntos; usa "Detener sonidos" para cortarlos.
+Para todos os sons iniciados por "Tocar som".	Detiene todos los sonidos iniciados por "Reproducir sonido".
+Som ao zerar	Sonido al llegar a cero
+Nenhum	Ninguno
+Trocar…	Cambiar…
+Escolher…	Elegir…
+Usar som	Usar sonido
+Tempo em minutos:segundos (5:00) ou horas (1:30:00). Tocar inicia e pausa; depois de zerar, tocar reinicia. A tecla mostra o tempo restante.	Tiempo en minutos:segundos (5:00) u horas (1:30:00). Pulsar inicia y pausa; al llegar a cero, pulsar reinicia. La tecla muestra el tiempo restante.
+Apaga a tela de todas as teclas. O próximo toque em qualquer tecla só acende o deck de novo.	Apaga la pantalla de todas las teclas. La próxima pulsación en cualquier tecla solo vuelve a encender el deck.
+O nome do programa, como aparece no Gerenciador de Tarefas → Detalhes (ex.: chrome.exe). Ele recebe o pedido de fechar, como no X da janela, e pode perguntar se quer salvar.	El nombre del programa, como aparece en el Administrador de tareas → Detalles (ej.: chrome.exe). Recibe la orden de cerrarse, como la X de la ventana, y puede preguntar si quieres guardar.
+Posição em pixels a partir do canto superior esquerdo da tela principal.	Posición en píxeles desde la esquina superior izquierda de la pantalla principal.
+Plugin não instalado	Plugin no instalado
+Configurar…	Configurar…
+Este plugin não tem página de configuração.	Este plugin no tiene página de configuración.
+Aumentar	Subir
+Diminuir	Bajar
+Valor exato	Valor exacto
+Deixar o brilho em	Dejar el brillo en
+O OBS não está conectado: abra o OBS para escolher da lista (ou digite o nome).	OBS no está conectado: abre OBS para elegir de la lista (o escribe el nombre).
+Conecte o OBS na aba Sistema para escolher da lista.	Conecta OBS en la pestaña Sistema para elegir de la lista.
+Atual: {} / {}	Actual: {} / {}
+ (oculta)	 (oculta)
+ (mudo)	 (silenciado)
+Nenhum passo ainda. Adicione abaixo.	Aún no hay pasos. Añade uno abajo.
++ {}	+ {}
+há {} min	hace {} min
+há {} h	hace {} h
+há {} dias	hace {} días
+1 tecla configurada	1 tecla configurada
+Escolher a tecla	Elegir la tecla
+Abrir a pasta	Abrir la carpeta
+Sair da pasta	Salir de la carpeta
+PgUp / PgDn	RePág / AvPág
+Página anterior / próxima	Página anterior / siguiente
+Menu da tecla	Menú de la tecla
+Editar	Editar
+Ctrl+C / Ctrl+V	Ctrl+C / Ctrl+V
+Copiar e colar a tecla	Copiar y pegar la tecla
+Limpar a tecla	Limpiar la tecla
+Arrastar	Arrastrar
+Mover ou trocar teclas	Mover o intercambiar teclas
+Painel	Panel
+Buscar uma ação	Buscar una acción
+Ctrl+1 … Ctrl+5	Ctrl+1 … Ctrl+5
+Ações, Ícones, Plugins, Perfil, Sistema	Acciones, Iconos, Plugins, Perfil, Sistema
+Grafite	Grafito
+Laranja	Naranja
+Azul-petróleo	Verde azulado
+Roxo	Morado
+Rosa	Rosa
+Nunca	Nunca
+1 min	1 min
+5 min	5 min
+10 min	10 min
+30 min	30 min
+Nenhum destino definido para abrir	No hay destino para abrir
+Nenhum arquivo de som escolhido	No se eligió ningún archivo de sonido
+O Windows bloqueou o envio de teclas (janela de administrador em foco?)	Windows bloqueó el envío de teclas (¿ventana de administrador activa?)
+Nenhum texto definido	No hay texto definido
+Não foi possível mover o cursor	No se pudo mover el cursor
+Não foi possível bloquear o PC	No se pudo bloquear el PC
+O Windows não permitiu suspender o PC	Windows no permitió suspender el PC
+Não foi possível abrir "{}"	No se pudo abrir "{}"
+Nenhum programa escolhido para fechar	No se eligió ningún programa para cerrar
+Nenhum microfone padrão encontrado ({})	No se encontró un micrófono predeterminado ({})
+Não foi possível controlar o som do Windows ({})	No se pudo controlar el sonido de Windows ({})
+Não foi possível remover o plugin: {}	No se pudo eliminar el plugin: {}
+O plugin "{}" não está rodando	El plugin "{}" no está en ejecución
+Ative o OBS na aba Sistema do Portfifine	Activa OBS en la pestaña Sistema de Portfifine
+O OBS não está conectado	OBS no está conectado
+Endereço inválido: {}	Dirección no válida: {}
+Endereço inválido	Dirección no válida
+OBS não encontrado — ele está aberto com o servidor WebSocket ligado?	OBS no encontrado — ¿está abierto con el servidor WebSocket activado?
+Falha no WebSocket: {}	Fallo del WebSocket: {}
+O OBS não respondeu: {}	OBS no respondió: {}
+Resposta inesperada do OBS	Respuesta inesperada de OBS
+O OBS pede senha: preencha a senha do servidor WebSocket	OBS pide contraseña: completa la contraseña del servidor WebSocket
+Senha do OBS incorreta	Contraseña de OBS incorrecta
+O OBS recusou a conexão: {}	OBS rechazó la conexión: {}
+o OBS recusou o comando	OBS rechazó el comando
+O OBS demorou para responder	OBS tardó en responder
+O OBS foi fechado	OBS se cerró
+Fonte "{}" não encontrada na cena "{}"	Fuente "{}" no encontrada en la escena "{}"
+OBS: {}	OBS: {}
+Conexão com o OBS perdida: {}	Se perdió la conexión con OBS: {}
+Não foi possível salvar: {}	No se pudo guardar: {}
+O app da Fifine (fifine Control Deck) abriu.\n\nOs dois controlando o D6 ao mesmo tempo fazem as teclas piscarem e trocarem de imagem.\n\nFechar o app da Fifine agora?	Se abrió la app de Fifine (fifine Control Deck).\n\nLas dos controlando el D6 a la vez hacen que las teclas parpadeen y cambien de imagen.\n\n¿Cerrar la app de Fifine ahora?
+Sem saída de áudio: {}	Sin salida de audio: {}
+Não foi possível abrir "{}": {}	No se pudo abrir "{}": {}
+Formato não suportado em "{}": {}	Formato no compatible en "{}": {}
+Falha ao carregar {}: {}	Error al cargar {}: {}
+spotifyctl_new() falhou	spotifyctl_new() falló
+O Spotify não está aberto	Spotify no está abierto
+Comece a tocar algo no Spotify para ajustar o volume	Empieza a reproducir algo en Spotify para ajustar el volumen
+O Spotify não respondeu ao comando "{}"	Spotify no respondió al comando "{}"
+Abrir Portfifine	Abrir Portfifine
+Sair (o deck para)	Salir (el deck se detiene)
+Portfifine — deck ativo (clique para editar)	Portfifine — deck activo (clic para editar)
+Rodando	En ejecución
+Iniciando…	Iniciando…
+Desativado	Desactivado
+Parado	Detenido
+Não suportado (sem programa para Windows neste plugin)	No compatible (este plugin no tiene programa para Windows)
+Precisa do Node.js instalado	Necesita Node.js instalado
+Parou várias vezes — desative e ative para tentar de novo	Se detuvo varias veces — desactívalo y actívalo para intentar de nuevo
+{} teclas configuradas	{} teclas configuradas
+{} ações	{} acciones
+{} perfis importados	{} perfiles importados
+{} páginas	{} páginas
+Automático segue o idioma do Windows. O menu do ícone da bandeja muda ao reabrir o Portfifine.	Automático sigue el idioma de Windows. El menú del icono de la bandeja cambia al reabrir Portfifine.
+Minimizar	Minimizar
+Maximizar	Maximizar
+Fechar (o deck continua funcionando)	Cerrar (el deck sigue funcionando)

@@ -14,7 +14,7 @@ use unicode_segmentation::*;
 
 actions!(
     text_input,
-    [Backspace, Delete, Left, Right, SelectLeft, SelectRight, SelectAll, Home, End, Paste, Cut, Copy]
+    [Backspace, Delete, Left, Right, SelectLeft, SelectRight, SelectAll, Home, End, Paste, Cut, Copy, Submit]
 );
 
 const CONTEXT: &str = "TextInput";
@@ -22,6 +22,7 @@ const CONTEXT: &str = "TextInput";
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(CONTEXT)),
+        KeyBinding::new("enter", Submit, Some(CONTEXT)),
         KeyBinding::new("delete", Delete, Some(CONTEXT)),
         KeyBinding::new("left", Left, Some(CONTEXT)),
         KeyBinding::new("right", Right, Some(CONTEXT)),
@@ -39,6 +40,9 @@ pub fn bind_keys(cx: &mut App) {
 /// Emitted after every user edit.
 pub struct TextChanged;
 
+/// Emitted when Enter is pressed in the field.
+pub struct Submitted;
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
@@ -54,8 +58,15 @@ pub struct TextInput {
 }
 
 impl EventEmitter<TextChanged> for TextInput {}
+impl EventEmitter<Submitted> for TextInput {}
 
 impl TextInput {
+    /// The grey hint shown while the field is empty (changes with the interface language).
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = placeholder.into();
+        cx.notify();
+    }
+
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
@@ -125,6 +136,10 @@ impl TextInput {
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
         self.move_to(self.content.len(), cx);
+    }
+
+    fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(Submitted);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
@@ -545,6 +560,7 @@ impl Render for TextInput {
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
+            .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::left))

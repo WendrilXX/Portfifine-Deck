@@ -2,6 +2,7 @@
 //! icon packs). Only the list comes from the catalog server (plain HTTP, out of our control); the
 //! files are accepted **only** from the Mirabox CDN and always over HTTPS, so a tampered list
 //! cannot make us download from anywhere else.
+use deckcore::i18n::{tr, trf};
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -123,8 +124,8 @@ fn folder_of(url: &str) -> String {
 
 /// Items usable here: Windows, made for the D6, with a safe file URL.
 pub fn parse_catalog(json: &str) -> Result<Vec<Item>, String> {
-    let root: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|_| "resposta inválida da loja".to_string())?;
-    let list = root["data"].as_array().ok_or("resposta inválida da loja")?;
+    let root: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|_| deckcore::i18n::tr("resposta inválida da loja").to_string())?;
+    let list = root["data"].as_array().ok_or(tr("resposta inválida da loja"))?;
     let mut items = Vec::new();
     for v in list {
         let windows = matches!(&v["win"], Value::Number(n) if n.as_u64() == Some(1)) || text(v, "win") == "1";
@@ -183,7 +184,7 @@ fn read_limited(reader: impl Read, limit: u64, mut progress: impl FnMut(u64), mu
         }
         total += n as u64;
         if total > limit {
-            return Err(io::Error::other("arquivo maior que o permitido"));
+            return Err(io::Error::other(tr("arquivo maior que o permitido")));
         }
         out.write_all(&buf[..n])?;
         progress(total);
@@ -214,11 +215,11 @@ pub fn catalog(kind: Kind, force: bool) -> Result<Catalog, String> {
         .query("state", &kind.state().to_string())
         .query("classify", "")
         .call()
-        .map_err(|e| format!("a loja não respondeu ({e})"))
+        .map_err(|e| trf("a loja não respondeu ({})", &[&e]))
         .and_then(|r| {
             let mut body = Vec::new();
             read_limited(r.into_reader(), CATALOG_LIMIT, |_| {}, &mut body).map_err(|e| e.to_string())?;
-            String::from_utf8(body).map_err(|_| "resposta inválida da loja".to_string())
+            String::from_utf8(body).map_err(|_| deckcore::i18n::tr("resposta inválida da loja").to_string())
         })
         .and_then(|json| parse_catalog(&json).map(|items| (json, items)));
     match fetched {
@@ -276,14 +277,14 @@ pub fn size(url: &str) -> Option<u64> {
 
 /// Downloads `item` to a temporary `.zip`; `progress(done, total)`.
 pub fn download(item: &Item, kind: Kind, mut progress: impl FnMut(u64, Option<u64>)) -> Result<PathBuf, String> {
-    let url = safe_url(&item.download).ok_or("endereço do arquivo não permitido")?;
-    let dir = store_dir().ok_or("APPDATA não definido")?.join("downloads");
+    let url = safe_url(&item.download).ok_or(tr("endereço do arquivo não permitido"))?;
+    let dir = store_dir().ok_or(tr("APPDATA não definido"))?.join("downloads");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join(format!("{}.zip", file_key(&url)));
-    let response = agent().get(&url).call().map_err(|e| format!("falha ao baixar ({e})"))?;
+    let response = agent().get(&url).call().map_err(|e| trf("falha ao baixar ({})", &[&e]))?;
     let total: Option<u64> = response.header("Content-Length").and_then(|v| v.parse().ok());
     if total.is_some_and(|t| t > kind.limit()) {
-        return Err("arquivo maior que o permitido".into());
+        return Err(tr("arquivo maior que o permitido").into());
     }
     let mut file = fs::File::create(&target).map_err(|e| e.to_string())?;
     let result = read_limited(response.into_reader(), kind.limit(), |done| progress(done, total), &mut file);
@@ -292,11 +293,11 @@ pub fn download(item: &Item, kind: Kind, mut progress: impl FnMut(u64, Option<u6
         Ok(n) if total.is_none_or(|t| t == n) => Ok(target),
         Ok(_) => {
             let _ = fs::remove_file(&target);
-            Err("download incompleto".into())
+            Err(tr("download incompleto").into())
         }
         Err(e) => {
             let _ = fs::remove_file(&target);
-            Err(format!("falha ao baixar ({e})"))
+            Err(trf("falha ao baixar ({})", &[&e]))
         }
     }
 }
