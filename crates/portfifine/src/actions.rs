@@ -23,6 +23,7 @@ struct Ctx {
     spotify: Arc<Mutex<Option<Spotify>>>,
     sounds: Soundboard,
     obs: ObsHandle,
+    discord: crate::discord::DiscordHandle,
     report: Report,
 }
 
@@ -37,10 +38,11 @@ impl Executor {
     pub fn spawn(
         spotify: Arc<Mutex<Option<Spotify>>>,
         obs: ObsHandle,
+        discord: crate::discord::DiscordHandle,
         report: impl Fn(String) + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = mpsc::channel::<Vec<Step>>();
-        let ctx = Ctx { spotify, sounds: Soundboard::spawn(), obs, report: Arc::new(report) };
+        let ctx = Ctx { spotify, sounds: Soundboard::spawn(), obs, discord, report: Arc::new(report) };
         thread::Builder::new()
             .name("actions".into())
             .spawn(move || {
@@ -84,12 +86,12 @@ fn run_steps(steps: &[Step], ctx: &Ctx) {
 fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
     match action {
         Action::Hotkey { keys } => win::send_chord(&parse_hotkey(keys)?),
-        Action::Media { key } => win::send_chord(&[media_vkey(*key)]),
+        Action::Media { key } => media_key(*key),
         Action::Open { target, args } => {
             if target.trim().is_empty() {
                 return Err(deckcore::i18n::tr("Nenhum destino definido para abrir").into());
             }
-            win::open(target.trim(), args.trim())
+            win::open(&clean_target(target), args.trim())
         }
         Action::Text { text, enter } => {
             win::type_text(text)?;
@@ -130,21 +132,49 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
             ctx.obs.command(command.clone(), move |e| report(e));
             Ok(())
         }
+        Action::Discord { command } => {
+            let report = ctx.report.clone();
+            ctx.discord.command(command.clone(), move |e| report(e));
+            Ok(())
+        }
     }
 }
 
 fn system(command: SystemCommand) -> Result<(), String> {
     let k = |vk| VKey { vk, extended: false };
     let win = VKey { vk: 0x5B, extended: true };
+    // Programs are opened directly: a simulated shortcut can be swallowed by a game in front.
     match command {
         SystemCommand::ShowDesktop => win::send_chord(&[win, k(0x44)]), // win+d
-        SystemCommand::TaskManager => win::send_chord(&[k(0x11), k(0x10), k(0x1B)]), // ctrl+shift+esc
-        SystemCommand::Explorer => win::send_chord(&[win, k(0x45)]), // win+e
-        SystemCommand::Screenshot => win::send_chord(&[win, k(0x10), k(0x53)]), // win+shift+s
+        SystemCommand::TaskManager => win::open("taskmgr.exe", ""),
+        SystemCommand::Explorer => win::open("explorer.exe", ""),
+        SystemCommand::Screenshot => win::open("ms-screenclip:", ""),
         SystemCommand::Calculator => win::open("calc", ""),
         SystemCommand::Settings => win::open("ms-settings:", ""),
         SystemCommand::Lock => win::lock(),
         SystemCommand::Sleep => win::sleep(),
+    }
+}
+
+/// Media keys that work in any window, games included: playback goes to Windows' media session,
+/// volume to the audio device. Simulated keys are only the fallback, because the focused window
+/// gets them first and games keep them.
+fn media_key(key: MediaKey) -> Result<(), String> {
+    use deckcore::AudioCommand;
+    // Windows' own volume keys move 2 % at a time.
+    match key {
+        MediaKey::VolumeUp => return crate::audio::run(AudioCommand::VolumeUp, Some(2)),
+        MediaKey::VolumeDown => return crate::audio::run(AudioCommand::VolumeDown, Some(2)),
+        MediaKey::Mute => return crate::audio::run(AudioCommand::ToggleMute, None),
+        _ => {}
+    }
+    match crate::media::control(key) {
+        Ok(true) => Ok(()),
+        Ok(false) => win::send_chord(&[media_vkey(key)]),
+        Err(e) => {
+            winsys::log::warn(format!("media session unavailable ({e}); sending the media key"));
+            win::send_chord(&[media_vkey(key)])
+        }
     }
 }
 
@@ -169,7 +199,7 @@ mod win {
     use windows_sys::Win32::System::Power::SetSuspendState;
     use windows_sys::Win32::System::Shutdown::LockWorkStation;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, MAPVK_VK_TO_VSC_EX,
         KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
         MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
     };
@@ -199,19 +229,33 @@ mod win {
         }
     }
 
+    /// The key's hardware scan code. Games that read the keyboard directly (DirectInput, raw
+    /// input) look at it, not at the virtual-key code.
+    pub fn scan_code(vk: u16) -> u16 {
+        (unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC_EX) } & 0xff) as u16
+    }
+
     /// Presses every key in order, then releases them in reverse order.
     pub fn send_chord(keys: &[VKey]) -> Result<(), String> {
         let flag = |k: &VKey| if k.extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
-        let mut inputs: Vec<INPUT> = keys.iter().map(|k| key_input(k.vk, 0, flag(k))).collect();
-        inputs.extend(keys.iter().rev().map(|k| key_input(k.vk, 0, flag(k) | KEYEVENTF_KEYUP)));
+        let mut inputs: Vec<INPUT> = keys.iter().map(|k| key_input(k.vk, scan_code(k.vk), flag(k))).collect();
+        inputs.extend(keys.iter().rev().map(|k| key_input(k.vk, scan_code(k.vk), flag(k) | KEYEVENTF_KEYUP)));
         send(&inputs)
     }
 
     pub fn type_text(text: &str) -> Result<(), String> {
         let mut inputs = Vec::new();
-        for unit in text.encode_utf16() {
-            inputs.push(key_input(0, unit, KEYEVENTF_UNICODE));
-            inputs.push(key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        for piece in super::text_pieces(text) {
+            match piece {
+                super::TextPiece::Key(vk) => {
+                    inputs.push(key_input(vk, scan_code(vk), 0));
+                    inputs.push(key_input(vk, scan_code(vk), KEYEVENTF_KEYUP));
+                }
+                super::TextPiece::Unit(unit) => {
+                    inputs.push(key_input(0, unit, KEYEVENTF_UNICODE));
+                    inputs.push(key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                }
+            }
         }
         if inputs.is_empty() {
             return Err(deckcore::i18n::tr("Nenhum texto definido").into());
@@ -260,7 +304,38 @@ mod win {
         }
     }
 
+    /// Switches on the "shut down the system" privilege for this process. Every user has it,
+    /// but off until a program turns it on; sleeping the PC needs it.
+    pub fn enable_shutdown_privilege() -> bool {
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, LUID, ERROR_SUCCESS};
+        use windows_sys::Win32::Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED,
+            TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
+                return false;
+            }
+            let mut luid = LUID { LowPart: 0, HighPart: 0 };
+            let name = wide("SeShutdownPrivilege");
+            let mut ok = LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &mut luid) != 0;
+            if ok {
+                let privileges = TOKEN_PRIVILEGES {
+                    PrivilegeCount: 1,
+                    Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }],
+                };
+                ok = AdjustTokenPrivileges(token, 0, &privileges, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0
+                    && GetLastError() == ERROR_SUCCESS;
+            }
+            CloseHandle(token);
+            ok
+        }
+    }
+
     pub fn sleep() -> Result<(), String> {
+        enable_shutdown_privilege();
         if unsafe { SetSuspendState(0, 0, 0) } != 0 {
             Ok(())
         } else {
@@ -305,22 +380,95 @@ fn close_app(exe: &str) -> Result<(), String> {
     let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
     let name = if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") };
     if !winsys::process::is_running(&name) {
-        return Err(format!("{name} não está aberto"));
+        return Err(deckcore::i18n::trf("{} não está aberto", &[&name]));
     }
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("taskkill")
+    // Without /F: the program is asked to close, like its X button, so it can save.
+    let status = std::process::Command::new("taskkill")
         .args(["/IM", &name])
         .creation_flags(CREATE_NO_WINDOW)
         .status()
         .map_err(|e| e.to_string())?;
-    Ok(())
+    if status.success() {
+        Ok(())
+    } else {
+        Err(deckcore::i18n::trf("{} não aceitou fechar (pode estar sem janela ou pedindo para salvar)", &[&name]))
+    }
+}
+
+/// What to open: without the quotes people paste around paths, with `%VARIABLES%` expanded.
+fn clean_target(target: &str) -> String {
+    let t = target.trim().trim_matches('"').trim();
+    if !t.contains('%') {
+        return t.to_string();
+    }
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+    let src: Vec<u16> = t.encode_utf16().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 32_768];
+    let n = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n > buf.len() {
+        return t.to_string();
+    }
+    String::from_utf16_lossy(&buf[..n.saturating_sub(1)])
+}
+
+/// Text to type, split into real keys (Enter, Tab) and plain characters. Many programs ignore
+/// a line break or tab sent as a character.
+#[derive(Debug, PartialEq)]
+enum TextPiece {
+    Key(u16),
+    Unit(u16),
+}
+
+fn text_pieces(text: &str) -> Vec<TextPiece> {
+    let mut out = Vec::new();
+    for ch in text.replace("\r\n", "\n").chars() {
+        match ch {
+            '\n' => out.push(TextPiece::Key(0x0D)),
+            '\t' => out.push(TextPiece::Key(0x09)),
+            '\r' => {}
+            c => {
+                let mut buf = [0u16; 2];
+                out.extend(c.encode_utf16(&mut buf).iter().map(|u| TextPiece::Unit(*u)));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use deckcore::{MouseAction, SpotifyCommand};
+
+    #[test]
+    fn text_line_breaks_and_tabs_are_real_keys() {
+        use TextPiece::*;
+        assert_eq!(text_pieces("a\r\nb\tç"), vec![Unit(97), Key(0x0D), Unit(98), Key(0x09), Unit(0xE7)]);
+        assert_eq!(text_pieces("😀").len(), 2, "characters outside the BMP go as two units");
+    }
+
+    #[test]
+    fn open_targets_lose_quotes_and_expand_variables() {
+        assert_eq!(clean_target(r#"  "C:\Program Files\x.exe"  "#), r"C:\Program Files\x.exe");
+        assert_eq!(clean_target("https://github.com"), "https://github.com");
+        let windir = std::env::var("WINDIR").unwrap();
+        assert_eq!(clean_target(r"%WINDIR%\notepad.exe").to_lowercase(), format!(r"{windir}\notepad.exe").to_lowercase());
+    }
+
+    #[test]
+    fn keys_carry_their_scan_code() {
+        assert_eq!(win::scan_code(0x41), 0x1E, "A");
+        assert_eq!(win::scan_code(0x0D), 0x1C, "Enter");
+        assert_ne!(win::scan_code(0x5B), 0, "Windows key");
+    }
+
+    #[test]
+    fn the_shutdown_privilege_can_be_switched_on() {
+        // Only turns the privilege on for this test process; it does not sleep the PC.
+        assert!(win::enable_shutdown_privilege());
+    }
 
     #[test]
     fn actions_round_trip_as_json() {

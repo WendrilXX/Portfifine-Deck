@@ -1,6 +1,6 @@
 //! The action library shown on the right: what can be dragged onto a key.
 
-use deckcore::{Action, AudioCommand, Behavior, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
+use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
 use deckcore::i18n::tr;
 
 
@@ -11,19 +11,21 @@ pub enum Category {
     Media,
     Spotify,
     Obs,
+    Discord,
     Deck,
     Mouse,
     Advanced,
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 9] = [
         Category::Deck,
         Category::System,
         Category::Audio,
         Category::Media,
         Category::Spotify,
         Category::Obs,
+        Category::Discord,
         Category::Mouse,
         Category::Advanced,
     ];
@@ -33,6 +35,7 @@ impl Category {
             Category::System => tr("Sistema"),
             Category::Audio => tr("Áudio"),
             Category::Obs => tr("OBS Studio"),
+            Category::Discord => "Discord",
             Category::Mouse => tr("Mouse"),
             Category::Media => tr("Mídia do Windows"),
             Category::Spotify => tr("Spotify"),
@@ -47,6 +50,7 @@ impl Category {
             Category::System => "monitor",
             Category::Audio => "volume",
             Category::Obs => "record",
+            Category::Discord => "headphones",
             Category::Mouse => "mouse",
             Category::Media => "play",
             Category::Spotify => "music",
@@ -126,6 +130,20 @@ pub fn entries() -> Vec<Entry> {
     v.push(action(Obs, tr("Trocar de cena"), tr("Vai para uma cena; a tecla acende na cena atual"), Action::Obs { command: ObsCommand::SetScene { scene: String::new() } }));
     v.push(action(Obs, tr("Mostrar/ocultar fonte"), tr("Liga e desliga uma fonte (webcam, overlay…)"), Action::Obs { command: ObsCommand::ToggleSource { scene: String::new(), source: String::new() } }));
     v.push(action(Obs, tr("Mutar áudio"), tr("Muta uma fonte de áudio do OBS (mic, desktop…)"), Action::Obs { command: ObsCommand::ToggleMute { input: String::new() } }));
+    for command in DiscordCommand::SIMPLE {
+        let description = match command {
+            DiscordCommand::ToggleMute => tr("Liga/desliga seu microfone no Discord; a tecla fica vermelha mutado"),
+            DiscordCommand::ToggleDeafen => tr("Liga/desliga o som do Discord para você; vermelha ensurdecido"),
+            _ => tr("Sai do canal de voz em que você está"),
+        };
+        v.push(action(Discord, command.label(), description, Action::Discord { command }));
+    }
+    v.push(action(
+        Discord,
+        DiscordCommand::JoinVoice { channel: String::new() }.label(),
+        tr("Entra num canal de voz escolhido"),
+        Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
+    ));
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }
@@ -268,72 +286,9 @@ pub fn behavior_icon(behavior: &Behavior) -> &'static str {
     }
 }
 
+/// The same icon the key shows on the deck (`deckcore::symbol`).
 fn action_icon(action: &Action) -> Option<&'static str> {
-    Some(match action {
-        Action::Hotkey { .. } => "keyboard",
-        Action::Open { .. } => "open",
-        Action::Text { .. } => "type",
-        Action::Brightness { change, .. } => if *change >= 0 { "sun" } else { "sun-dim" },
-        Action::System { command } => match command {
-            SystemCommand::ShowDesktop => "monitor",
-            SystemCommand::TaskManager => "activity",
-            SystemCommand::Explorer => "folder",
-            SystemCommand::Calculator => "calculator",
-            SystemCommand::Settings => "settings",
-            SystemCommand::Screenshot => "screenshot",
-            SystemCommand::Lock => "lock",
-            SystemCommand::Sleep => "moon",
-        },
-        Action::Audio { command, .. } => match command {
-            AudioCommand::VolumeUp | AudioCommand::SetVolume => "volume",
-            AudioCommand::VolumeDown => "volume-low",
-            AudioCommand::ToggleMute => "volume-x",
-            AudioCommand::ToggleMic => "mic",
-        },
-        Action::Sound { .. } => "speaker",
-        Action::StopSounds => "stop",
-        Action::Timer { .. } => "timer",
-        Action::DeckSleep => "moon",
-        Action::CloseApp { .. } => "power",
-        Action::Media { key } => match key {
-            MediaKey::PlayPause => "play",
-            MediaKey::Next => "skip-next",
-            MediaKey::Previous => "skip-prev",
-            MediaKey::Stop => "stop",
-            MediaKey::VolumeUp => "volume",
-            MediaKey::VolumeDown => "volume-low",
-            MediaKey::Mute => "volume-x",
-        },
-        Action::Spotify { command } => match command {
-            SpotifyCommand::Open | SpotifyCommand::NowPlaying => "music",
-            SpotifyCommand::PlayPause => "play",
-            SpotifyCommand::Previous => "skip-prev",
-            SpotifyCommand::Next => "skip-next",
-            SpotifyCommand::VolumeDown => "volume-low",
-            SpotifyCommand::VolumeUp => "volume",
-            SpotifyCommand::Mute => "volume-x",
-        },
-        Action::Obs { command } => match command {
-            ObsCommand::ToggleRecord => "record",
-            ObsCommand::ToggleRecordPause => "pause",
-            ObsCommand::ToggleStream => "broadcast",
-            ObsCommand::ToggleVirtualCam => "video",
-            ObsCommand::ToggleReplayBuffer | ObsCommand::SaveReplay => "replay",
-            ObsCommand::ToggleStudioMode => "layers",
-            ObsCommand::Screenshot => "screenshot",
-            ObsCommand::SetScene { .. } => "clapper",
-            ObsCommand::ToggleSource { .. } => "eye",
-            ObsCommand::ToggleMute { .. } => "volume-x",
-            #[allow(unreachable_patterns)]
-            _ => "record",
-        },
-        Action::Mouse { action } => match action {
-            MouseAction::ScrollUp | MouseAction::ScrollDown => "scroll",
-            MouseAction::MoveTo { .. } => "cursor",
-            _ => "mouse",
-        },
-        _ => return None,
-    })
+    deckcore::symbol::action_symbol(action).map(|(name, _)| name)
 }
 
 #[cfg(test)]

@@ -80,6 +80,7 @@ pub fn action_text(a: &Action) -> Option<(String, &'static str)> {
         Action::Mouse { action: MouseAction::MoveTo { x, y } } => (format!("{x}, {y}"), tr("x, y (pixels da tela)")),
         Action::Obs { command: ObsCommand::SetScene { scene } } => (scene.clone(), tr("Nome da cena no OBS")),
         Action::Obs { command: ObsCommand::ToggleMute { input } } => (input.clone(), tr("Nome do áudio no OBS")),
+        Action::Discord { command: deckcore::DiscordCommand::JoinVoice { channel } } => (channel.clone(), tr("ID do canal de voz")),
         _ => return None,
     })
 }
@@ -114,6 +115,7 @@ fn set_action_text(a: &mut Action, text: String) {
         Action::CloseApp { exe } => *exe = text.trim().rsplit(['\\', '/']).next().unwrap_or("").to_string(),
         Action::Obs { command: ObsCommand::SetScene { scene } } => *scene = text,
         Action::Obs { command: ObsCommand::ToggleMute { input } } => *input = text,
+        Action::Discord { command: deckcore::DiscordCommand::JoinVoice { channel } } => *channel = text.trim().to_string(),
         Action::Mouse { action: MouseAction::MoveTo { x, y } } => {
             if let Some((nx, ny)) = parse_point(&text) {
                 (*x, *y) = (nx, ny);

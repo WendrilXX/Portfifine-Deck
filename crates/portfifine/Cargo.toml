@@ -22,6 +22,7 @@ serde.workspace = true
 windows.workspace = true
 resvg.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
 windows-sys.workspace = true
 
 [build-dependencies]

@@ -28,17 +28,24 @@ struct State {
     link: Option<Event>,
     fifine: Option<Event>,
     obs: Option<Event>,
+    discord: Option<Event>,
     plugins: Option<Event>,
 }
 
 pub struct Hub {
     state: Mutex<State>,
     token: String,
+    /// Takes the editor's Discord requests (credentials never go through the engine).
+    discord: Mutex<Option<crate::discord::DiscordHandle>>,
 }
 
 impl Hub {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::new(State::default()), token: random_token() })
+        Arc::new(Self { state: Mutex::new(State::default()), token: random_token(), discord: Mutex::new(None) })
+    }
+
+    pub fn set_discord(&self, handle: crate::discord::DiscordHandle) {
+        *self.discord.lock().unwrap() = Some(handle);
     }
 
     /// Sends an event to the editor (if one is connected) and remembers the latest state.
@@ -49,6 +56,7 @@ impl Hub {
             Event::Connected { .. } | Event::Disconnected { .. } => st.link = Some(event.clone()),
             Event::Fifine { .. } => st.fifine = Some(event.clone()),
             Event::Obs { .. } => st.obs = Some(event.clone()),
+            Event::Discord { .. } => st.discord = Some(event.clone()),
             Event::Plugins { .. } => st.plugins = Some(event.clone()),
             _ => {}
         }
@@ -130,6 +138,9 @@ impl Hub {
             if let Some(obs) = &st.obs {
                 replay.push(obs.clone());
             }
+            if let Some(discord) = &st.discord {
+                replay.push(discord.clone());
+            }
             if let Some(fifine) = &st.fifine {
                 replay.push(fifine.clone());
             }
@@ -141,10 +152,18 @@ impl Hub {
         };
 
         while let Ok(Some(request)) = read_message::<Request>(&mut reader) {
-            if let Request::Edit { edit } = request {
-                if inputs.send(Input::Edit(edit)).is_err() {
-                    break;
+            match request {
+                Request::Edit { edit } => {
+                    if inputs.send(Input::Edit(edit)).is_err() {
+                        break;
+                    }
                 }
+                Request::Discord { request } => {
+                    if let Some(d) = self.discord.lock().unwrap().as_ref() {
+                        d.request(request);
+                    }
+                }
+                Request::Hello { .. } => {}
             }
         }
 

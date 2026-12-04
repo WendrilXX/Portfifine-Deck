@@ -49,9 +49,19 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
         })
     };
 
+    let discord = {
+        let (inputs, hub2) = (in_tx.clone(), hub.clone());
+        let handle = crate::discord::DiscordHandle::spawn(move |status| {
+            let _ = inputs.send(Input::Discord(status.clone()));
+            hub2.send(Event::Discord { status });
+        });
+        hub.set_discord(handle.clone());
+        handle
+    };
+
     let executor = {
         let hub = hub.clone();
-        Executor::spawn(spotify.clone(), obs.clone(), move |message| {
+        Executor::spawn(spotify.clone(), obs.clone(), discord, move |message| {
             winsys::log::warn(format!("action failed: {message}"));
             hub.send(Event::Log { message })
         })

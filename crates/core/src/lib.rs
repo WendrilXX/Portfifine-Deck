@@ -2,6 +2,7 @@
 //! [`Engine`] state machine. See `docs/ARCHITECTURE.md`.
 
 pub mod action;
+pub mod discord;
 pub mod engine;
 pub mod hotkey;
 pub mod i18n;
@@ -10,8 +11,10 @@ pub mod layout;
 pub mod model;
 pub mod obs;
 pub mod plugin;
+pub mod symbol;
 
 pub use action::{Action, AudioCommand, MediaKey, MouseAction, MultiMode, Nav, SpotifyCommand, Step, SystemCommand};
+pub use discord::{DiscordChannel, DiscordCommand, DiscordRequest, DiscordState, DiscordStatus};
 pub use engine::{AudioState, Background, Edit, Engine, FaceIcon, Input, KeyFace, Location, NowPlaying, Output, Snapshot, HOLD_MS};
 pub use model::{Appearance, Behavior, KeySlot, Library, Page, Profile, TitlePos};
 pub use obs::{ObsCommand, ObsInput, ObsItem, ObsSettings, ObsStatus};

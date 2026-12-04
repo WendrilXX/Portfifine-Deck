@@ -155,12 +155,28 @@ pub fn encode_key_image_with(img: &RgbImage, quality: u8, turn: u16) -> Result<V
     } else {
         imageops::resize(img, KEY_IMAGE_SIZE, KEY_IMAGE_SIZE, imageops::FilterType::Lanczos3)
     };
+    let sized = shift_right(&sized, SCREEN_OFFSET_X);
     let rotated = imageops::rotate180(&sized);
     let mut out = Vec::with_capacity(8 * 1024);
     JpegEncoder::new_with_quality(&mut out, quality)
         .encode_image(&rotated)
         .context("encoding key image")?;
     Ok(out)
+}
+
+/// The D6's screens sit a little to the left under the key caps: pictures move this many pixels
+/// right to look centred (measured with a frame-and-cross test picture). Applied after the turn,
+/// in the device's own frame, so it stays right when the deck is mounted sideways.
+pub const SCREEN_OFFSET_X: i32 = 7;
+
+/// Moves the picture `dx` pixels to the right; the uncovered edge repeats the nearest column so
+/// no dark seam appears.
+fn shift_right(img: &RgbImage, dx: i32) -> RgbImage {
+    if dx == 0 {
+        return img.clone();
+    }
+    let w = img.width() as i32;
+    RgbImage::from_fn(img.width(), img.height(), |x, y| *img.get_pixel((x as i32 - dx).clamp(0, w - 1) as u32, y))
 }
 
 pub struct Deck {
@@ -320,6 +336,19 @@ impl Deck {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_shift_right_without_a_dark_seam() {
+        // Left half red, right half blue.
+        let img = RgbImage::from_fn(8, 2, |x, _| if x < 4 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) });
+        let moved = shift_right(&img, 2);
+        assert_eq!(moved.get_pixel(0, 0).0, [255, 0, 0], "the uncovered edge repeats the first column");
+        assert_eq!(moved.get_pixel(5, 0).0, [255, 0, 0], "the red half now reaches column 5");
+        assert_eq!(moved.get_pixel(6, 0).0, [0, 0, 255]);
+        assert!(encode_key_image(&img).is_ok());
+    }
+
     #[test]
     fn firmware_text_is_found_in_the_report() {
         let mut report = vec![0u8; 64];

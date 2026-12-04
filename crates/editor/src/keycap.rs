@@ -47,12 +47,13 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         FaceIcon::Art(_) => Some(img(spotify_icon(SpotifyCommand::NowPlaying)).size_full().into_any_element()),
         _ => None,
     };
-    let glyph = match face.icon {
-        FaceIcon::Back => Some("←"),
-        FaceIcon::Folder => Some("▰"),
-        FaceIcon::NextPage => Some("»"),
-        FaceIcon::PreviousPage => Some("«"),
-        FaceIcon::Profile => Some("P"),
+    // Line icon, as the deck draws it (see the core's keyart).
+    let symbol: Option<(String, u32)> = match &face.icon {
+        FaceIcon::Symbol { name, tint } => Some((name.clone(), *tint)),
+        FaceIcon::Back | FaceIcon::PreviousPage => Some(("arrow-left".into(), 0xffffff)),
+        FaceIcon::NextPage => Some(("arrow-right".into(), 0xffffff)),
+        FaceIcon::Profile => Some(("layers".into(), 0xffffff)),
+        FaceIcon::Folder => Some(("folder".into(), 0xf2c14e)),
         _ => None,
     };
 
@@ -102,15 +103,39 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         return key;
     }
 
+    if let Some((name, tint)) = symbol {
+        // Icon in the middle (a bit higher with a title), title under it: the physical layout.
+        let has_title = !face.title.is_empty();
+        let icon = gpui::svg()
+            .path(format!("icons/{name}.svg"))
+            .size(px(if has_title { 34.0 } else { 41.0 }))
+            .text_color(rgb(tint));
+        let mut body = div().size_full().flex().flex_col().items_center().justify_center().gap_1p5().px_1().child(icon);
+        if has_title {
+            body = body.child(
+                div()
+                    .w_full()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_center()
+                    .text_color(title_color)
+                    .truncate()
+                    .child(face.title.clone()),
+            );
+        }
+        key = key.child(body);
+        if slot.is_some_and(|s| s.hold.is_some()) {
+            key = key.child(div().absolute().top_1().right_1p5().text_xs().text_color(rgb(WARN)).child("⏱"));
+        }
+        return key;
+    }
+
     let mut body = div().size_full().flex().flex_col().items_center().gap_1().px_1();
     body = match face.title_pos {
         Some(TitlePos::Top) => body.justify_start().pt_2(),
         Some(TitlePos::Bottom) => body.justify_end().pb_2(),
         _ => body.justify_center(),
     };
-    if let Some(g) = glyph {
-        body = body.child(div().text_2xl().text_color(rgb(FOLDER)).child(g));
-    }
     if !face.title.is_empty() {
         body = body.child(
             div()
@@ -122,10 +147,10 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         );
     }
     match slot.and_then(|s| s.tap.as_ref()) {
-        Some(b) if glyph.is_none() => {
+        Some(b) => {
             body = body.child(div().text_xs().text_center().text_color(rgb(KEY_TEXT)).child(edit::summary(b)));
         }
-        None if face.title.is_empty() && glyph.is_none() => {
+        None if face.title.is_empty() => {
             body = body.child(div().text_sm().text_color(rgb(MUTED)).child(format!("{}", index + 1)));
         }
         _ => {}

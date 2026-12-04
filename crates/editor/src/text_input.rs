@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use gpui::{
-    actions, div, fill, point, prelude::*, px, relative, rgb, rgba, size, App, Bounds,
+    actions, div, fill, point, prelude::*, px, rgb, rgba, size, App, Bounds,
     ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels,
@@ -434,8 +434,13 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
+        // Grow into the field's row instead of "100 % of the parent": a percentage resolved to 0
+        // in some panels (the field showed as a 25 px box with its text spilling out).
         let mut style = Style::default();
-        style.size.width = relative(1.).into();
+        style.flex_grow = 1.;
+        style.flex_shrink = 1.;
+        style.flex_basis = gpui::Length::Definite(px(0.).into());
+        style.min_size.width = px(0.).into();
         style.size.height = window.line_height().into();
         (window.request_layout(style, [], cx), ())
     }
@@ -577,7 +582,9 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .w_full()
+            // No "w_full": a percentage width collapsed to 0 inside scrolling panels. The field
+            // takes the width its container gives it (columns stretch it, blocks fill it).
+            .min_w(px(0.))
             .px_3()
             .py_2()
             .rounded_lg()

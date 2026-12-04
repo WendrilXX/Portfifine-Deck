@@ -121,6 +121,94 @@ fn background_tile(b: &Background) -> (Option<RgbaImage>, Option<Vec<(RgbaImage,
     (full.map(|f| tile(&f, b)), None)
 }
 
+// ---------- built-in icons ----------
+
+/// The editor's line icons, embedded so the deck draws the same pictures.
+fn symbol_svg(name: &str) -> Option<&'static str> {
+    macro_rules! svg {
+        ($f:literal) => {
+            include_str!(concat!("../../editor/assets/icons/", $f, ".svg"))
+        };
+    }
+    Some(match name {
+        "keyboard" => svg!("keyboard"),
+        "open" => svg!("open"),
+        "type" => svg!("type"),
+        "sun" => svg!("sun"),
+        "sun-dim" => svg!("sun-dim"),
+        "monitor" => svg!("monitor"),
+        "activity" => svg!("activity"),
+        "folder" => svg!("folder"),
+        "calculator" => svg!("calculator"),
+        "settings" => svg!("settings"),
+        "screenshot" => svg!("screenshot"),
+        "lock" => svg!("lock"),
+        "moon" => svg!("moon"),
+        "volume" => svg!("volume"),
+        "volume-low" => svg!("volume-low"),
+        "volume-x" => svg!("volume-x"),
+        "mic" => svg!("mic"),
+        "speaker" => svg!("speaker"),
+        "stop" => svg!("stop"),
+        "timer" => svg!("timer"),
+        "power" => svg!("power"),
+        "play" => svg!("play"),
+        "skip-next" => svg!("skip-next"),
+        "skip-prev" => svg!("skip-prev"),
+        "music" => svg!("music"),
+        "record" => svg!("record"),
+        "pause" => svg!("pause"),
+        "broadcast" => svg!("broadcast"),
+        "video" => svg!("video"),
+        "replay" => svg!("replay"),
+        "layers" => svg!("layers"),
+        "clapper" => svg!("clapper"),
+        "eye" => svg!("eye"),
+        "scroll" => svg!("scroll"),
+        "cursor" => svg!("cursor"),
+        "mouse" => svg!("mouse"),
+        "shuffle" => svg!("shuffle"),
+        "repeat" => svg!("repeat"),
+        "carousel" => svg!("carousel"),
+        "list" => svg!("list"),
+        "toggle" => svg!("toggle"),
+        "arrow-left" => svg!("arrow-left"),
+        "arrow-right" => svg!("arrow-right"),
+        "headphones" => svg!("headphones"),
+        "phone" => svg!("phone"),
+        "phone-off" => svg!("phone-off"),
+        _ => return None,
+    })
+}
+
+/// Draws a line icon in `tint`, `size` px wide, centred at (`K`/2, `center_y`).
+fn draw_symbol(img: &mut RgbImage, name: &str, tint: u32, size: u32, center_y: f32) {
+    use resvg::{tiny_skia, usvg};
+    let Some(svg) = symbol_svg(name) else { return };
+    let svg = svg.replace("stroke=\"#000\"", &format!("stroke=\"#{tint:06x}\""));
+    let Ok(tree) = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()) else { return };
+    let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else { return };
+    let scale = size as f32 / tree.size().width().max(tree.size().height());
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let left = (K - size) / 2;
+    let top = (center_y - size as f32 / 2.0).max(0.0) as u32;
+    let data = pixmap.data();
+    for y in 0..size {
+        for x in 0..size {
+            let i = ((y * size + x) * 4) as usize;
+            let a = data[i + 3] as f32 / 255.0;
+            if a <= 0.0 || left + x >= K || top + y >= K {
+                continue;
+            }
+            // Premultiplied: colour + background × (1 − alpha).
+            let d = img.get_pixel_mut(left + x, top + y);
+            for c in 0..3 {
+                d.0[c] = (data[i + c] as f32 + d.0[c] as f32 * (1.0 - a)).min(255.0) as u8;
+            }
+        }
+    }
+}
+
 // ---------- public API ----------
 
 /// A still image for the key (first frame of animations).
@@ -195,19 +283,22 @@ fn compose(face: &KeyFace, bg: Option<&RgbaImage>, picture: Option<&RgbaImage>) 
     }
     let has_picture = picture.is_some() || bg.is_some();
     let has_title = !face.title.is_empty();
-    match face.icon {
-        FaceIcon::Back => glyph(&mut img, "←", has_title),
-        FaceIcon::NextPage => glyph(&mut img, "»", has_title),
-        FaceIcon::PreviousPage => glyph(&mut img, "«", has_title),
-        FaceIcon::Profile => glyph(&mut img, "P", has_title),
-        FaceIcon::Folder => folder(&mut img),
+    // Line icons sit a little higher when a title goes under them.
+    let (icon_px, icon_y) = if has_title { (su(42), K as f32 * 0.40) } else { (su(50), K as f32 / 2.0) };
+    match &face.icon {
+        FaceIcon::Symbol { name, tint } => draw_symbol(&mut img, name, *tint, icon_px, icon_y),
+        FaceIcon::Back | FaceIcon::PreviousPage => draw_symbol(&mut img, "arrow-left", 0xffffff, icon_px, icon_y),
+        FaceIcon::NextPage => draw_symbol(&mut img, "arrow-right", 0xffffff, icon_px, icon_y),
+        FaceIcon::Profile => draw_symbol(&mut img, "layers", 0xffffff, icon_px, icon_y),
+        FaceIcon::Folder => draw_symbol(&mut img, "folder", 0xf2c14e, icon_px, icon_y),
         _ => {}
     }
     if face.dim {
         dim_with_pause(&mut img);
     }
     if has_title {
-        title(&mut img, face, has_picture || !matches!(face.icon, FaceIcon::None));
+        let has_icon = !matches!(face.icon, FaceIcon::None);
+        title(&mut img, face, has_picture || has_icon, has_picture);
     }
     img
 }
@@ -222,22 +313,6 @@ fn over(img: &mut RgbImage, top: &RgbaImage) {
         let d = img.get_pixel_mut(x, y);
         for c in 0..3 {
             d.0[c] = (p.0[c] as f32 * a + d.0[c] as f32 * (1.0 - a)) as u8;
-        }
-    }
-}
-
-fn glyph(img: &mut RgbImage, symbol: &str, leave_room: bool) {
-    let y = if leave_room { K as f32 * 0.4 } else { K as f32 / 2.0 };
-    draw_text(img, symbol, y, s(40.0), 0xffffff, false);
-}
-
-fn folder(img: &mut RgbImage) {
-    let fill = Rgb([0xf2, 0xc1, 0x4e]);
-    for (x0, y0, x1, y1) in [(su(20), su(18), su(40), su(24)), (su(20), su(24), su(65), su(52))] {
-        for y in y0..y1 {
-            for x in x0..x1 {
-                img.put_pixel(x, y, fill);
-            }
         }
     }
 }
@@ -261,8 +336,9 @@ fn dim_with_pause(img: &mut RgbImage) {
     }
 }
 
-/// Title placement: bands at the top/bottom over pictures, big centred text on plain keys.
-fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool) {
+/// Title placement: under the icon or picture, big and centred on plain keys. `shade`: there is
+/// a photo or background behind, so the text gets a dark band or edge to stay readable.
+fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool, shade: bool) {
     let color = face.title_color.unwrap_or(0xffffff);
     let pos = face.title_pos.unwrap_or(if over_picture { TitlePos::Bottom } else { TitlePos::Middle });
     match pos {
@@ -275,13 +351,13 @@ fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool) {
                 s(26.0)
             };
             let px = face.title_size.map(|v| v as f32).unwrap_or(auto);
-            draw_text(img, &face.title, K as f32 / 2.0, px, color, over_picture && !face.title_plain);
+            draw_text(img, &face.title, K as f32 / 2.0, px, color, shade && !face.title_plain);
         }
         TitlePos::Top | TitlePos::Bottom => {
             let px = face.title_size.map(|v| v as f32).unwrap_or(s(13.0));
             let band = ((px * 1.55).round() as u32).clamp(su(14), K / 2);
             let y0 = if pos == TitlePos::Top { 0 } else { K - band };
-            if over_picture && !face.title_plain {
+            if shade && !face.title_plain {
                 for y in y0..y0 + band {
                     for x in 0..K {
                         for c in &mut img.get_pixel_mut(x, y).0 {
@@ -419,6 +495,50 @@ mod tests {
         let px = render(&f).get_pixel(64, 64).0;
         assert!(px[0].abs_diff(150) < 12 && px[1].abs_diff(200) < 12, "got {px:?}");
         let _ = std::fs::remove_file(path);
+    }
+
+    /// Writes a sheet of sample keys to look at:
+    /// `KEYART_SHEET=out.png cargo test -p portfifine keyart_sheet -- --ignored`
+    #[test]
+    #[ignore]
+    fn keyart_sheet() {
+        use deckcore::{symbol::action_symbol, Action, AudioCommand, MediaKey, SystemCommand};
+        let samples: Vec<(Action, &str)> = vec![
+            (Action::Hotkey { keys: "ctrl+c".into() }, ""),
+            (Action::System { command: SystemCommand::Calculator }, ""),
+            (Action::Media { key: MediaKey::PlayPause }, ""),
+            (Action::Audio { command: AudioCommand::ToggleMic, amount: None }, "MIC ON"),
+            (Action::Open { target: "https://github.com".into(), args: String::new() }, ""),
+            (Action::Obs { command: deckcore::ObsCommand::ToggleRecord }, "Gravar"),
+            (Action::Brightness { change: 10, level: None }, ""),
+            (Action::System { command: SystemCommand::Lock }, "Bloquear"),
+        ];
+        let mut sheet = RgbImage::from_pixel((K + 8) * 5 + 8, (K + 8) * 2 + 8, Rgb([14, 15, 18]));
+        for (i, (action, title)) in samples.iter().enumerate() {
+            let (name, tint) = action_symbol(action).unwrap();
+            let mut f = KeyFace::plain(if title.is_empty() { action.label() } else { title.to_string() }, deckcore::model::DEFAULT_COLOR, FaceIcon::Symbol { name: name.into(), tint });
+            if i == 7 {
+                f.title.clear();
+            }
+            let key = render(&f);
+            imageops::overlay(&mut sheet, &key, (8 + (i as u32 % 5) * (K + 8)) as i64, (8 + (i as u32 / 5) * (K + 8)) as i64);
+        }
+        let mut back = KeyFace::plain("Voltar".into(), 0x1f2228, FaceIcon::Back);
+        back.title.clear();
+        imageops::overlay(&mut sheet, &render(&back), (8 + 3 * (K + 8)) as i64, (8 + (K + 8)) as i64);
+        imageops::overlay(&mut sheet, &render(&KeyFace::plain("Pasta".into(), deckcore::model::DEFAULT_COLOR, FaceIcon::Folder)), (8 + 4 * (K + 8)) as i64, (8 + (K + 8)) as i64);
+        sheet.save(std::env::var("KEYART_SHEET").unwrap_or_else(|_| temp("sheet.png"))).unwrap();
+    }
+
+    #[test]
+    fn every_built_in_icon_is_embedded_and_drawn() {
+        for name in deckcore::symbol::NAMES {
+            assert!(symbol_svg(name).is_some(), "{name}.svg not embedded");
+        }
+        let f = KeyFace::plain(String::new(), 0x000000, FaceIcon::Symbol { name: "record".into(), tint: 0xff0000 });
+        let img = render(&f);
+        let red = img.pixels().filter(|p| p.0[0] > 200 && p.0[1] < 80).count();
+        assert!(red > 50, "the tinted icon is drawn ({red} red pixels)");
     }
 
     #[test]

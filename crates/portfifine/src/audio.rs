@@ -4,7 +4,7 @@
 use deckcore::{AudioCommand, AudioState};
 use windows::core::Result;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{eCapture, eCommunications, eConsole, eRender, EDataFlow, ERole, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 
@@ -16,10 +16,25 @@ pub fn init_thread() {
 }
 
 fn endpoint(flow: EDataFlow) -> Result<IAudioEndpointVolume> {
+    endpoint_for(flow, eConsole)
+}
+
+fn endpoint_for(flow: EDataFlow, role: ERole) -> Result<IAudioEndpointVolume> {
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(flow, eConsole)?;
+        let device = devices.GetDefaultAudioEndpoint(flow, role)?;
         device.Activate(CLSCTX_ALL, None)
+    }
+}
+
+/// Id of the default device for a role, to tell whether two roles use the same microphone.
+fn device_id(flow: EDataFlow, role: ERole) -> Option<String> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let id = devices.GetDefaultAudioEndpoint(flow, role).ok()?.GetId().ok()?;
+        let text = id.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(id.0 as *const _));
+        text
     }
 }
 
@@ -57,9 +72,17 @@ pub fn run(command: AudioCommand, amount: Option<u8>) -> std::result::Result<(),
                 let muted = s.GetMute()?.as_bool();
                 s.SetMute(!muted, std::ptr::null())
             }),
+            // Call apps (Discord, Teams…) use the "communications" microphone, which can be a
+            // different one: both follow the main microphone's new state.
             AudioCommand::ToggleMic => endpoint(eCapture).and_then(|m| {
-                let muted = m.GetMute()?.as_bool();
-                m.SetMute(!muted, std::ptr::null())
+                let muted = !m.GetMute()?.as_bool();
+                m.SetMute(muted, std::ptr::null())?;
+                if device_id(eCapture, eCommunications) != device_id(eCapture, eConsole) {
+                    if let Ok(c) = endpoint_for(eCapture, eCommunications) {
+                        let _ = c.SetMute(muted, std::ptr::null());
+                    }
+                }
+                Ok(())
             }),
         }
     };
@@ -78,5 +101,19 @@ mod tests {
             assert!(state.volume <= 100);
             eprintln!("audio now: {state:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod mic_tests {
+    use super::*;
+
+    /// Read-only: whether the main and the communications microphone are the same device.
+    #[test]
+    fn microphone_roles_are_readable() {
+        init_thread();
+        let main = device_id(eCapture, eConsole);
+        let calls = device_id(eCapture, eCommunications);
+        eprintln!("mic main present: {}, communications present: {}, same device: {}", main.is_some(), calls.is_some(), main == calls);
     }
 }

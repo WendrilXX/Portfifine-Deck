@@ -18,6 +18,9 @@ use crate::engine::{Edit, Snapshot};
 pub enum Request {
     Hello { token: String },
     Edit { edit: Edit },
+    /// Discord credentials and authorization: handled by the core's Discord client, never saved
+    /// in the library.
+    Discord { request: crate::discord::DiscordRequest },
 }
 
 /// Core → editor.
@@ -44,6 +47,8 @@ pub enum Event {
     Fifine { running: bool },
     /// OBS connection and live state (scenes, sources and audio inputs for the editor).
     Obs { status: crate::obs::ObsStatus },
+    /// Discord connection and voice state.
+    Discord { status: crate::discord::DiscordStatus },
     /// Installed plugins with their status, and the port settings pages connect to.
     Plugins { plugins: Vec<crate::plugin::PluginInfo>, port: u16 },
     Log { message: String },

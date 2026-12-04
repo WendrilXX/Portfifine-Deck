@@ -657,3 +657,64 @@ Baixando a atualização… {}%	Descargando la actualización… {}%
 Portfifine {} disponível. Seus perfis e configurações são mantidos.	Portfifine {} está disponible. Tus perfiles y ajustes se conservan.
 Novidades	Novedades
 Atualizações	Actualizaciones
+{} não está aberto	{} no está abierto
+{} não aceitou fechar (pode estar sem janela ou pedindo para salvar)	{} no se cerró (puede no tener ventana o estar pidiendo guardar)
+Mutar no Discord	Silenciar en Discord
+Ensurdecer no Discord	Ensordecer en Discord
+Sair do canal de voz	Salir del canal de voz
+Entrar no canal de voz	Entrar al canal de voz
+MUTADO	SILENCIADO
+SURDO	ENSORDECIDO
+ÁUDIO ON	AUDIO ON
+Client ID ou Client Secret errado	Client ID o Client Secret incorrecto
+autorização expirada; autorize de novo	autorización caducada; autoriza de nuevo
+adicione {} em OAuth2 → Redirects no app do Discord	añade {} en OAuth2 → Redirects en la app de Discord
+o Discord recusou ({})	Discord lo rechazó ({})
+o Discord recusou o pedido	Discord rechazó la solicitud
+sem conexão com o Discord ({})	sin conexión con Discord ({})
+resposta sem token	respuesta sin token
+Discord não configurado: veja Sistema → Discord	Discord no configurado: ve a Sistema → Discord
+O Discord não está aberto	Discord no está abierto
+Autorize o Portfifine no Discord (Sistema → Discord)	Autoriza Portfifine en Discord (Sistema → Discord)
+Conectando ao Discord…	Conectando con Discord…
+não foi possível guardar as credenciais ({})	no se pudieron guardar las credenciales ({})
+o Discord não respondeu	Discord no respondió
+Client ID inválido	Client ID no válido
+o Discord recusou a conexão ({})	Discord rechazó la conexión ({})
+autorização não concluída ({})	autorización no completada ({})
+o Discord não aceitou o login ({})	Discord no aceptó el inicio de sesión ({})
+Discord: {}	Discord: {}
+Cole o ID do canal de voz (no Discord: botão direito no canal → Copiar ID do canal)	Pega el ID del canal de voz (en Discord: clic derecho en el canal → Copiar ID del canal)
+Client ID (só números)	Client ID (solo números)
+Client Secret	Client Secret
+Discord conectado	Discord conectado
+Cole o Client ID do seu app do Discord (só números)	Pega el Client ID de tu app de Discord (solo números)
+Cole o Client Secret do seu app do Discord	Pega el Client Secret de tu app de Discord
+Não configurado	No configurado
+Falta autorizar o Portfifine no Discord	Falta autorizar Portfifine en Discord
+Confirme no Discord: clique em Autorizar na janela que abriu	Confirma en Discord: haz clic en Autorizar en la ventana que se abrió
+ensurdecido	ensordecido
+microfone mutado	micrófono silenciado
+microfone ligado	micrófono activado
+Conectado · {}	Conectado · {}
+Conectado como {} · {}	Conectado como {} · {}
+Client ID	Client ID
+Client Secret (já salvo; cole outro só para trocar)	Client Secret (ya guardado; pega otro solo para cambiarlo)
+Salvar e conectar	Guardar y conectar
+Autorizar no Discord	Autorizar en Discord
+Desconectar	Desconectar
+Como configurar (uma vez):\n1. Abra o portal de desenvolvedores do Discord e crie um aplicativo (o nome pode ser Portfifine).\n2. Em OAuth2, copie o Client ID e o Client Secret e adicione http://localhost em Redirects.\n3. Cole os dois aqui e clique em Salvar e conectar. O Discord abre uma janela pedindo para autorizar.\nFicam guardados criptografados neste PC.	Cómo configurarlo (una vez):\n1. Abre el portal de desarrolladores de Discord y crea una aplicación (puede llamarse Portfifine).\n2. En OAuth2, copia el Client ID y el Client Secret y añade http://localhost en Redirects.\n3. Pega los dos aquí y haz clic en Guardar y conectar. Discord abre una ventana pidiendo autorización.\nSe guardan cifrados en este PC.
+Abrir o portal do Discord	Abrir el portal de Discord
+No Discord: Configurações → Avançado → ative o Modo desenvolvedor. Depois, botão direito no canal de voz → Copiar ID do canal.	En Discord: Ajustes → Avanzado → activa el Modo desarrollador. Luego, clic derecho en el canal de voz → Copiar ID del canal.
+O Discord ainda não está conectado: configure em Sistema → Discord.	Discord aún no está conectado: configúralo en Sistema → Discord.
+Liga/desliga seu microfone no Discord; a tecla fica vermelha mutado	Activa/desactiva tu micrófono en Discord; la tecla se pone roja silenciado
+Liga/desliga o som do Discord para você; vermelha ensurdecido	Activa/desactiva el sonido de Discord para ti; roja ensordecido
+Sai do canal de voz em que você está	Sale del canal de voz en el que estás
+Entra num canal de voz escolhido	Entra en un canal de voz elegido
+ID do canal de voz	ID del canal de voz
+Nenhum canal de voz encontrado	No se encontró ningún canal de voz
+Escolher canal…	Elegir canal…
+Canal {}	Canal {}
+Atualizar lista	Actualizar lista
+Você está neste canal agora: a tecla fica acesa.	Estás en este canal ahora: la tecla está encendida.
+Fora de canal	Fuera de canal

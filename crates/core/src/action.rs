@@ -59,6 +59,8 @@ pub enum Action {
     DeckSleep,
     /// Closes a program by its file name (e.g. `chrome.exe`), like clicking its X.
     CloseApp { exe: String },
+    /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
+    Discord { command: crate::discord::DiscordCommand },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -220,6 +222,7 @@ impl Action {
             Action::Timer { seconds, .. } => clock(*seconds as u64),
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
+            Action::Discord { command } => command.label().into(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])

@@ -42,6 +42,8 @@ pub enum FaceIcon {
     NextPage,
     PreviousPage,
     Profile,
+    /// Built-in action: a line icon (`symbol::NAMES`) drawn in `tint` (0xRRGGBB).
+    Symbol { name: String, tint: u32 },
 }
 
 /// One tile of a page background spread across the deck.
@@ -115,6 +117,7 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
     /// The deck reconnected: every face must be sent again.
@@ -265,6 +268,7 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
     plugin_looks: HashMap<String, PluginLook>,
@@ -297,6 +301,7 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
             plugin_keys: Vec::new(),
@@ -404,6 +409,12 @@ impl Engine {
             Input::Obs(status) => {
                 if self.obs != status {
                     self.obs = status;
+                    self.refresh(&mut out);
+                }
+            }
+            Input::Discord(status) => {
+                if self.discord != status {
+                    self.discord = status;
                     self.refresh(&mut out);
                 }
             }
@@ -857,6 +868,14 @@ impl Engine {
                 face.icon = FaceIcon::File(path.clone());
             }
         }
+        // Built-in actions: their line icon, so a new key is never just a grey square. The
+        // timer's picture is its countdown.
+        let is_timer = matches!(&slot.tap, Some(Behavior::Action { action: Action::Timer { .. } }));
+        if matches!(face.icon, FaceIcon::None) && !is_plugin && !is_timer {
+            if let Some((name, tint)) = slot.tap.as_ref().and_then(crate::symbol::symbol) {
+                face.icon = FaceIcon::Symbol { name: name.into(), tint };
+            }
+        }
         let auto_title = face.title.is_empty();
         match &slot.tap {
             Some(Behavior::Navigate { nav: Nav::Indicator }) if auto_title => {
@@ -916,6 +935,50 @@ impl Engine {
                     }
                 }
             }
+            // Discord voice keys: red while muted/deafened, green otherwise (once connected).
+            Some(Behavior::Action { action: Action::Discord { command } }) if self.discord.ready() => {
+                use crate::discord::DiscordCommand;
+                let state = match command {
+                    DiscordCommand::ToggleMute => Some((self.discord.mute || self.discord.deaf, tr("MUTADO"), tr("MIC ON"))),
+                    DiscordCommand::ToggleDeafen => Some((self.discord.deaf, tr("SURDO"), tr("ÁUDIO ON"))),
+                    _ => None,
+                };
+                if let Some((off, off_text, on_text)) = state {
+                    if auto_title {
+                        face.title = if off { off_text } else { on_text }.into();
+                    }
+                    face.color = if off { 0xb83a3a } else { 0x2f8f57 };
+                }
+                match command {
+                    // The channel's name; lit while you are in it.
+                    DiscordCommand::JoinVoice { channel } => {
+                        if auto_title {
+                            if let Some(c) = self.discord.channel(channel) {
+                                face.title = c.name.clone();
+                            }
+                        }
+                        if self.discord.in_channel(channel) {
+                            face.color = 0x2f8f57;
+                        }
+                    }
+                    // The channel you are in (lit), or that you are in none.
+                    DiscordCommand::LeaveVoice => match &self.discord.voice {
+                        Some(v) => {
+                            if auto_title && !v.name.is_empty() {
+                                face.title = v.name.clone();
+                            }
+                            face.color = 0x2f8f57;
+                        }
+                        None => {
+                            if auto_title {
+                                face.title = tr("Fora de canal").into();
+                            }
+                            face.dim = false;
+                        }
+                    },
+                    _ => {}
+                }
+            }
             Some(Behavior::Action { action: Action::Audio { command, .. } }) => {
                 if let Some(a) = self.audio {
                     let (text, on) = match command {
@@ -939,6 +1002,13 @@ impl Engine {
                 }
             }
             _ => {}
+        }
+        // Under the icon, what the key does ("CTRL+C", "Calculadora", the app's name…), unless
+        // the user wrote a title or the key shows a live state.
+        if auto_title && face.title.is_empty() {
+            if let (FaceIcon::Symbol { .. }, Some(Behavior::Action { action })) = (&face.icon, &slot.tap) {
+                face.title = action.label();
+            }
         }
         self.with_background(k, face)
     }
@@ -1448,6 +1518,79 @@ mod tests {
         assert_eq!(e.location().page, 0);
         e.handle(Input::Edit(Edit::Navigate(Nav::PreviousPage)), t);
         assert_eq!(e.location().page, 1);
+    }
+
+    #[test]
+    fn discord_keys_show_mute_and_deafen() {
+        use crate::discord::{DiscordCommand, DiscordState, DiscordStatus};
+        let key = |command| KeySlot { tap: Some(Behavior::Action { action: Action::Discord { command } }), ..Default::default() };
+        let mut e = engine_with(vec![(0, key(DiscordCommand::ToggleMute)), (1, key(DiscordCommand::ToggleDeafen))]);
+        let t = Instant::now();
+        assert_eq!(e.snapshot().faces[0].title, tr("Mutar no Discord"), "not connected: the action's name");
+        e.handle(Input::Discord(DiscordStatus { state: DiscordState::Ready, mute: true, ..Default::default() }), t);
+        let f = e.snapshot().faces;
+        assert_eq!((f[0].title.as_str(), f[0].color), (tr("MUTADO"), 0xb83a3a));
+        assert_eq!((f[1].title.as_str(), f[1].color), (tr("ÁUDIO ON"), 0x2f8f57));
+        e.handle(Input::Discord(DiscordStatus { state: DiscordState::Ready, mute: false, deaf: true, ..Default::default() }), t);
+        let f = e.snapshot().faces;
+        assert_eq!(f[0].color, 0xb83a3a, "deafened also means muted");
+        assert_eq!(f[1].title, tr("SURDO"));
+    }
+
+    #[test]
+    fn discord_channel_keys_show_the_channel() {
+        use crate::discord::{DiscordChannel, DiscordCommand, DiscordState, DiscordStatus};
+        let key = |command| KeySlot { tap: Some(Behavior::Action { action: Action::Discord { command } }), ..Default::default() };
+        let mut e = engine_with(vec![
+            (0, key(DiscordCommand::JoinVoice { channel: "7".into() })),
+            (1, key(DiscordCommand::JoinVoice { channel: "8".into() })),
+            (2, key(DiscordCommand::LeaveVoice)),
+        ]);
+        let t = Instant::now();
+        let geral = DiscordChannel { id: "7".into(), name: "Geral".into(), server: "Amigos".into() };
+        let jogos = DiscordChannel { id: "8".into(), name: "Jogos".into(), server: "Amigos".into() };
+        let mut s = DiscordStatus { state: DiscordState::Ready, channels: vec![geral.clone(), jogos], ..Default::default() };
+        e.handle(Input::Discord(s.clone()), t);
+        let f = e.snapshot().faces;
+        assert_eq!(f[0].title, "Geral", "join keys show the channel's name");
+        assert_ne!(f[0].color, 0x2f8f57, "not lit while you are elsewhere");
+        assert_eq!(f[2].title, tr("Fora de canal"));
+        s.voice = Some(geral);
+        e.handle(Input::Discord(s), t);
+        let f = e.snapshot().faces;
+        assert_eq!(f[0].color, 0x2f8f57, "lit while you are in it");
+        assert_ne!(f[1].color, 0x2f8f57);
+        assert_eq!((f[2].title.as_str(), f[2].color), ("Geral", 0x2f8f57), "leave shows where you are");
+    }
+
+    #[test]
+    fn go_to_page_and_switch_profile_keys_work() {
+        let nav = |nav: Nav| KeySlot { tap: Some(Behavior::Navigate { nav }), ..Default::default() };
+        let mut lib = Library::default();
+        lib.profiles[0].pages[0].keys = vec![None; KEY_COUNT];
+        lib.profiles[0].pages[0].keys[0] = Some(nav(Nav::Page { index: 1 }));
+        lib.profiles[0].pages[0].keys[1] = Some(nav(Nav::Page { index: 9 }));
+        lib.profiles[0].pages[0].keys[2] = Some(nav(Nav::Profile { id: "obs".into() }));
+        lib.profiles[0].pages[0].keys[3] = Some(nav(Nav::Profile { id: String::new() }));
+        lib.profiles[0].pages.push(Page::default());
+        lib.profiles[0].pages.push(Page::default());
+        lib.profiles.push(Profile::new("obs", "OBS"));
+        let (mut e, _) = Engine::new(lib);
+        let t = Instant::now();
+        let press = |e: &mut Engine, k: usize| {
+            e.handle(Input::KeyDown(k), t);
+            e.handle(Input::KeyUp(k), t);
+        };
+        press(&mut e, 0);
+        assert_eq!(e.location().page, 1, "goes to the chosen page");
+        e.handle(Input::Edit(Edit::Navigate(Nav::Page { index: 0 })), t);
+        press(&mut e, 1);
+        assert_eq!(e.location().page, 2, "a page that no longer exists goes to the last one");
+        e.handle(Input::Edit(Edit::Navigate(Nav::Page { index: 0 })), t);
+        press(&mut e, 3);
+        assert_eq!(e.location().profile, 0, "no profile chosen yet: nothing happens");
+        press(&mut e, 2);
+        assert_eq!(e.location().profile, 1, "switches to the chosen profile");
     }
 
     #[test]
@@ -1974,6 +2117,24 @@ mod tests {
         assert!(e.snapshot().asleep);
         e.handle(Input::KeyDown(3), t + Duration::from_secs(5));
         assert!(!e.snapshot().asleep);
+    }
+
+    #[test]
+    fn built_in_keys_show_their_icon_and_what_they_do() {
+        let calc = KeySlot {
+            tap: Some(Behavior::Action { action: Action::System { command: crate::SystemCommand::Calculator } }),
+            ..Default::default()
+        };
+        let mut titled = calc.clone();
+        titled.appearance.title = "Contas".into();
+        let timer = KeySlot { tap: Some(Behavior::Action { action: Action::Timer { seconds: 60, sound: None } }), ..Default::default() };
+        let e = engine_with(vec![(0, calc), (1, titled), (2, timer), (3, KeySlot::default())]);
+        let f = e.snapshot().faces;
+        assert!(matches!(&f[0].icon, FaceIcon::Symbol { name, .. } if name == "calculator"), "{:?}", f[0].icon);
+        assert_eq!(f[0].title, tr("Calculadora"), "the action's name under the icon");
+        assert_eq!(f[1].title, "Contas", "the user's title wins");
+        assert_eq!(f[2].icon, FaceIcon::None, "the timer shows its clock instead");
+        assert_eq!(f[3].icon, FaceIcon::None, "a key with no action stays plain");
     }
 
     #[test]

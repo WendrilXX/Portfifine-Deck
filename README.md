@@ -7,7 +7,7 @@ A lightweight, open-source alternative to **fifine Control Deck** for the **fifi
 * the same profiles and plugins;
 * hold actions;
 * auto-switching profiles;
-* native Spotify and OBS control.
+* native Spotify, OBS and Discord control.
 
 It uses a fraction of the official app's memory and disk. It is written in Rust and runs on
 Windows 10/11.
@@ -44,9 +44,19 @@ deck keeps working on a single 28 MB background process.
   * open apps and websites, close apps, type text;
   * Windows commands, mouse;
   * timer, soundboard, deck brightness and sleep.
+
+  Every built-in key shows a colored icon and what it does ("CTRL+C", "Calculator"…) until you
+  give it a title of your own. Media and volume keys go through Windows' media and audio
+  controls, so they keep working while a game is in focus.
 * **Native Spotify control**: play, pause, skip and change Spotify's own volume. No account or
   Premium needed.
 * **Native OBS Studio control**: scenes, recording, streaming and audio (obs-websocket v5).
+* **Native Discord control**:
+  * mute and deafen, with the key red while active;
+  * join a voice channel picked from a list of your servers' channels, or leave the one you are
+    in. Channel keys show the channel's name and light up while you are in it.
+
+  It needs a one-time setup ([below](#discord-setup)).
 * **Visuals**:
   * SVG/PNG/JPG icons and animated GIF keys;
   * page backgrounds;
@@ -87,6 +97,23 @@ show **"Windows protected your PC"**. To continue, click **More info → Run any
 If you would rather not trust the prebuilt executable, build it yourself (below). All of the
 code is here.
 
+### Discord setup
+
+Discord only lets its own approved apps, or an app's owner, control voice. So Portfifine connects
+through a Discord application of your own, created once:
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an
+   application. Any name works, e.g. Portfifine.
+2. Under **OAuth2**:
+   - copy the **Client ID** and the **Client Secret**;
+   - under **Redirects**, add `http://localhost`.
+3. In Portfifine, open **System → Discord**, paste both and click **Save and connect**.
+4. Discord asks you to authorize the app. After that, Portfifine signs in by itself whenever
+   Discord is running.
+
+The Client Secret and the sign-in are stored encrypted for your Windows account in
+`%APPDATA%\Portfifine\discord.dat`. They are never written to your profiles or to the logs.
+
 ## Build
 
 You need:
@@ -110,7 +137,7 @@ tray) and open the editor from the tray icon.
 |---|---|
 | `crates/deck` | USB driver for the D6 (HID protocol) |
 | `crates/core` | Profiles, pages, actions, deck logic and translations, with no Windows or UI code (testable) |
-| `crates/portfifine` | The core (`portfifine.exe`): deck, actions, plugins, Spotify, OBS and tray |
+| `crates/portfifine` | The core (`portfifine.exe`): deck, actions, plugins, Spotify, OBS, Discord and tray |
 | `crates/editor` | The editor (`portfifine-editor.exe`), built with [GPUI](https://www.gpui.rs) |
 | `crates/inspector` | Plugin settings window and HTML plugin runner (WebView2) |
 | `crates/winsys` | Windows integration: single instance, start with Windows, folders, language |

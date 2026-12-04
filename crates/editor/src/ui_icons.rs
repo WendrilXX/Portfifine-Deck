@@ -19,6 +19,9 @@ macro_rules! embedded {
 embedded![
     "activity",
     "power",
+    "headphones",
+    "phone",
+    "phone-off",
     "timer",
     "arrow-left",
     "arrow-right",
@@ -120,6 +123,13 @@ pub fn icon(name: &'static str) -> Svg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_icons_are_embedded() {
+        for name in deckcore::symbol::NAMES {
+            assert!(bytes(name).is_some(), "{name}.svg is drawn on keys but not embedded in the editor");
+        }
+    }
     use gpui::AssetSource;
 
     #[test]

@@ -657,3 +657,64 @@ Baixando a atualização… {}%	Downloading the update… {}%
 Portfifine {} disponível. Seus perfis e configurações são mantidos.	Portfifine {} is available. Your profiles and settings are kept.
 Novidades	What's new
 Atualizações	Updates
+{} não está aberto	{} is not open
+{} não aceitou fechar (pode estar sem janela ou pedindo para salvar)	{} did not close (it may have no window, or be asking to save)
+Mutar no Discord	Mute on Discord
+Ensurdecer no Discord	Deafen on Discord
+Sair do canal de voz	Leave voice channel
+Entrar no canal de voz	Join voice channel
+MUTADO	MUTED
+SURDO	DEAFENED
+ÁUDIO ON	AUDIO ON
+Client ID ou Client Secret errado	Wrong Client ID or Client Secret
+autorização expirada; autorize de novo	authorization expired; authorize again
+adicione {} em OAuth2 → Redirects no app do Discord	add {} under OAuth2 → Redirects in the Discord app
+o Discord recusou ({})	Discord refused ({})
+o Discord recusou o pedido	Discord refused the request
+sem conexão com o Discord ({})	no connection to Discord ({})
+resposta sem token	reply without a token
+Discord não configurado: veja Sistema → Discord	Discord not set up: see System → Discord
+O Discord não está aberto	Discord is not open
+Autorize o Portfifine no Discord (Sistema → Discord)	Authorize Portfifine in Discord (System → Discord)
+Conectando ao Discord…	Connecting to Discord…
+não foi possível guardar as credenciais ({})	could not store the credentials ({})
+o Discord não respondeu	Discord did not answer
+Client ID inválido	Invalid Client ID
+o Discord recusou a conexão ({})	Discord refused the connection ({})
+autorização não concluída ({})	authorization not completed ({})
+o Discord não aceitou o login ({})	Discord did not accept the sign-in ({})
+Discord: {}	Discord: {}
+Cole o ID do canal de voz (no Discord: botão direito no canal → Copiar ID do canal)	Paste the voice channel ID (in Discord: right-click the channel → Copy Channel ID)
+Client ID (só números)	Client ID (numbers only)
+Client Secret	Client Secret
+Discord conectado	Discord connected
+Cole o Client ID do seu app do Discord (só números)	Paste your Discord app's Client ID (numbers only)
+Cole o Client Secret do seu app do Discord	Paste your Discord app's Client Secret
+Não configurado	Not set up
+Falta autorizar o Portfifine no Discord	Portfifine still needs to be authorized in Discord
+Confirme no Discord: clique em Autorizar na janela que abriu	Confirm in Discord: click Authorize in the window that opened
+ensurdecido	deafened
+microfone mutado	microphone muted
+microfone ligado	microphone on
+Conectado · {}	Connected · {}
+Conectado como {} · {}	Connected as {} · {}
+Client ID	Client ID
+Client Secret (já salvo; cole outro só para trocar)	Client Secret (already saved; paste another only to change it)
+Salvar e conectar	Save and connect
+Autorizar no Discord	Authorize in Discord
+Desconectar	Disconnect
+Como configurar (uma vez):\n1. Abra o portal de desenvolvedores do Discord e crie um aplicativo (o nome pode ser Portfifine).\n2. Em OAuth2, copie o Client ID e o Client Secret e adicione http://localhost em Redirects.\n3. Cole os dois aqui e clique em Salvar e conectar. O Discord abre uma janela pedindo para autorizar.\nFicam guardados criptografados neste PC.	How to set it up (once):\n1. Open the Discord Developer Portal and create an application (it can be called Portfifine).\n2. Under OAuth2, copy the Client ID and the Client Secret and add http://localhost under Redirects.\n3. Paste both here and click Save and connect. Discord opens a window asking you to authorize.\nThey are stored encrypted on this PC.
+Abrir o portal do Discord	Open the Discord portal
+No Discord: Configurações → Avançado → ative o Modo desenvolvedor. Depois, botão direito no canal de voz → Copiar ID do canal.	In Discord: Settings → Advanced → turn on Developer Mode. Then right-click the voice channel → Copy Channel ID.
+O Discord ainda não está conectado: configure em Sistema → Discord.	Discord is not connected yet: set it up in System → Discord.
+Liga/desliga seu microfone no Discord; a tecla fica vermelha mutado	Turns your Discord microphone on/off; the key turns red while muted
+Liga/desliga o som do Discord para você; vermelha ensurdecido	Turns Discord's sound on/off for you; red while deafened
+Sai do canal de voz em que você está	Leaves the voice channel you are in
+Entra num canal de voz escolhido	Joins a chosen voice channel
+ID do canal de voz	Voice channel ID
+Nenhum canal de voz encontrado	No voice channel found
+Escolher canal…	Choose a channel…
+Canal {}	Channel {}
+Atualizar lista	Refresh list
+Você está neste canal agora: a tecla fica acesa.	You are in this channel now: the key is lit.
+Fora de canal	Not in a channel

@@ -114,6 +114,8 @@ enum MenuKind {
     Help,
     Packs,
     RunningApps,
+    /// Discord voice channels, for the "join" action of this field.
+    DiscordChannels(Field),
 }
 
 #[derive(Clone, Copy)]
@@ -130,6 +132,8 @@ enum MenuCmd {
     ManageProfile,
     Pack(Option<usize>),
     AddApp(usize),
+    /// Index into the Discord channel list.
+    DiscordChannel(Field, usize),
 }
 
 /// Short message under the deck, optionally with "Desfazer". Errors stay until closed.
@@ -176,6 +180,10 @@ pub struct DeckStudio {
     obs_port: Entity<TextInput>,
     obs_password: Entity<TextInput>,
     obs_password_visible: bool,
+    /// Discord connection (from the core) and the fields of System → Discord.
+    discord: deckcore::DiscordStatus,
+    discord_client_id: Entity<TextInput>,
+    discord_secret: Entity<TextInput>,
     autostart: bool,
     /// Starting with Windows also opens the editor.
     autostart_editor: bool,
@@ -259,6 +267,12 @@ impl DeckStudio {
             i.set_text(obs_cfg.password.clone(), cx);
             i
         });
+        let discord_client_id = cx.new(|cx| TextInput::new(tr("Client ID (só números)"), cx));
+        let discord_secret = cx.new(|cx| {
+            let mut i = TextInput::new(tr("Client Secret"), cx);
+            i.set_masked(true);
+            i
+        });
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, _: &TextChanged, cx| cx.notify()),
             cx.subscribe(&icon_search, |_, _, _: &TextChanged, cx| cx.notify()),
@@ -290,6 +304,9 @@ impl DeckStudio {
             obs_port,
             obs_password,
             obs_password_visible: false,
+            discord: Default::default(),
+            discord_client_id,
+            discord_secret,
             autostart: winsys::autostart_enabled(),
             autostart_editor: winsys::autostart_shows_editor(),
             fifine_prompt: winsys::fifine_prompt_enabled(),
@@ -562,6 +579,17 @@ impl DeckStudio {
                 self.plugins = plugins;
                 self.plugin_port = port;
             }
+            Event::Discord { status } => {
+                if status.ready() && !self.discord.ready() {
+                    self.push_log(tr("Discord conectado"));
+                }
+                // The saved Client ID fills an empty field (the secret never comes back).
+                if !status.client_id.is_empty() && self.discord_client_id.read(cx).text().is_empty() {
+                    let id = status.client_id.clone();
+                    self.discord_client_id.update(cx, |i, cx| i.set_text(id, cx));
+                }
+                self.discord = status;
+            }
             Event::Obs { status } => {
                 if status.connected && !self.obs.connected {
                     self.push_log(trf("OBS conectado (websocket {})", &[&status.version]));
@@ -633,6 +661,8 @@ impl DeckStudio {
             (self.rename_input.clone(), tr("Nome do perfil")),
             (self.apps_input.clone(), tr("programa.exe (ex.: obs64.exe)")),
             (self.obs_password.clone(), tr("Senha do servidor WebSocket")),
+            (self.discord_client_id.clone(), tr("Client ID (só números)")),
+            (self.discord_secret.clone(), tr("Client Secret")),
         ];
         for (input, hint) in hints {
             input.update(cx, |i, cx| i.set_placeholder(hint, cx));
@@ -1593,6 +1623,14 @@ impl DeckStudio {
             MenuCmd::Background => self.pick_background(cx),
             MenuCmd::NoBackground => self.send(Edit::SetBackground(None)),
             MenuCmd::Pack(n) => self.pack_filter = n,
+            MenuCmd::DiscordChannel(field, i) => {
+                if let Some(id) = self.discord.channels.get(i).map(|c| c.id.clone()) {
+                    self.change_key(|s| edit::apply_field(s, field, id.clone()), true, cx);
+                    if let Some(input) = self.fields.get(&field).cloned() {
+                        input.update(cx, |input, cx| input.set_text(id, cx));
+                    }
+                }
+            }
             MenuCmd::AddApp(i) => {
                 if let Some(name) = self.running_apps.get(i).cloned() {
                     self.add_profile_app(&name, cx);
@@ -1641,7 +1679,7 @@ impl DeckStudio {
                         .gap_2()
                         .px_1()
                         .py_1()
-                        .child(div().flex_1().min_w_0().child(self.rename_input.clone()))
+                        .child(div().flex_1().min_w(px(140.)).child(self.rename_input.clone()))
                         .child(
                             div()
                                 .id("rename-ok")
@@ -1788,6 +1826,30 @@ impl DeckStudio {
                         })
                         .collect()
                 }
+            }
+            MenuKind::DiscordChannels(field) => {
+                let current = self
+                    .slot(self.selected)
+                    .map(|s| edit::field_text(s, field).0)
+                    .unwrap_or_default();
+                let mut v: Vec<(SharedString, SharedString, bool, MenuCmd)> = Vec::new();
+                let mut server = None;
+                for (i, c) in self.discord.channels.iter().enumerate() {
+                    // A header per server.
+                    if server != Some(c.server.as_str()) {
+                        if server.is_some() {
+                            v.push(("—".into(), "".into(), false, MenuCmd::DiscordChannel(field, usize::MAX)));
+                        }
+                        v.push((c.server.clone().into(), "".into(), false, MenuCmd::DiscordChannel(field, usize::MAX)));
+                        server = Some(c.server.as_str());
+                    }
+                    let mark: SharedString = if c.id == current { "✓".into() } else { "".into() };
+                    v.push((format!("   {}", c.name).into(), mark, true, MenuCmd::DiscordChannel(field, i)));
+                }
+                if v.is_empty() {
+                    v.push((tr("Nenhum canal de voz encontrado").into(), "".into(), false, MenuCmd::DiscordChannel(field, usize::MAX)));
+                }
+                v
             }
             MenuKind::Packs => {
                 let packs = self.packs.as_deref().unwrap_or(&[]);
@@ -2061,8 +2123,8 @@ impl DeckStudio {
             .child(segment("lib-plugins", format!("Plugins{}", count(plugin_count)), show_plugins, true));
 
         let picking_hold = self.picking_hold();
-        let search = div().w_full().flex().child(div().flex_1().min_w_0().child(self.search.clone()));
-        let mut col = div().flex().flex_col().gap_3().child(search).child(segments);
+        // Straight into the column, which stretches it (inside a flex row it collapsed).
+        let mut col = div().flex().flex_col().gap_3().child(self.search.clone()).child(segments);
         col = if picking_hold {
             col.child(
                 div()
@@ -2261,13 +2323,14 @@ impl DeckStudio {
             .flex()
             .flex_col()
             .gap_3()
+            // Search on its own line (beside the buttons it got squeezed); the buttons below.
+            .child(self.plugin_search.clone())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .justify_end()
                     .gap_3()
-                    .child(div().flex_1().min_w_0().child(self.plugin_search.clone()))
                     .child(
                         div()
                             .flex()
@@ -2613,7 +2676,7 @@ impl DeckStudio {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.icon_search.clone())))
+            .child(self.icon_search.clone())
             .child(
                 div()
                     .w_full()
@@ -2867,7 +2930,7 @@ impl DeckStudio {
                 apps.into_any_element()
             })
             // The field gets its own line (beside buttons it gets squeezed).
-            .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.apps_input.clone())))
+            .child(self.apps_input.clone())
             .child(
                 div()
                     .flex()
@@ -2962,7 +3025,7 @@ impl DeckStudio {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(div().w_full().flex().child(div().flex_1().min_w_0().child(self.profile_name_input.clone())))
+                    .child(self.profile_name_input.clone())
                     .child(div().text_xs().text_color(rgb(MUTED)).child(summary))
                     .child(start),
             ))
@@ -3140,6 +3203,98 @@ impl DeckStudio {
                     }),
             )
             .child(hint(tr("No OBS: Ferramentas → Configurações do servidor WebSocket → ative e copie a senha. Ela fica salva só neste PC.")))
+    }
+
+    fn send_discord(&self, request: deckcore::DiscordRequest) {
+        let _ = self.requests.send(Request::Discord { request });
+    }
+
+    fn save_discord(&mut self, cx: &mut Context<Self>) {
+        let id = self.discord_client_id.read(cx).text().trim().to_string();
+        let secret = self.discord_secret.read(cx).text().trim().to_string();
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            self.show_error(tr("Cole o Client ID do seu app do Discord (só números)"), cx);
+            return;
+        }
+        if secret.is_empty() {
+            self.show_error(tr("Cole o Client Secret do seu app do Discord"), cx);
+            return;
+        }
+        self.send_discord(deckcore::DiscordRequest::SetCredentials { client_id: id, client_secret: secret });
+        // The secret is kept by the core, encrypted; the field doesn't hold on to it.
+        self.discord_secret.update(cx, |i, cx| i.set_text("", cx));
+        cx.notify();
+    }
+
+    /// System → Discord: connection state, the app's credentials and how to get them.
+    fn discord_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use deckcore::DiscordState as S;
+        let d = &self.discord;
+        let (color, status): (u32, String) = match d.state {
+            S::NotConfigured => (MUTED, tr("Não configurado").into()),
+            S::Closed => (WARN, tr("O Discord não está aberto").into()),
+            S::Connecting => (WARN, tr("Conectando…").into()),
+            S::NeedsAuthorization => (WARN, tr("Falta autorizar o Portfifine no Discord").into()),
+            S::WaitingForApproval => (ACCENT, tr("Confirme no Discord: clique em Autorizar na janela que abriu").into()),
+            S::Ready => {
+                let who = d.user.clone().unwrap_or_default();
+                let voice = if d.deaf {
+                    tr("ensurdecido")
+                } else if d.mute {
+                    tr("microfone mutado")
+                } else {
+                    tr("microfone ligado")
+                };
+                (OK, if who.is_empty() { trf("Conectado · {}", &[&voice]) } else { trf("Conectado como {} · {}", &[&who, &voice]) })
+            }
+        };
+        let configured = d.state != S::NotConfigured;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(div().mt(px(7.)).size_2().flex_none().rounded_full().bg(rgb(color)))
+                    .child(div().flex_1().min_w_0().text_sm().child(status)),
+            )
+            .when_some(d.error.clone(), |c, e| c.child(div().text_xs().text_color(rgb(ERROR)).child(e)))
+            .child(field_row(tr("Client ID"), self.discord_client_id.clone()))
+            .child(field_row(
+                if configured { tr("Client Secret (já salvo; cole outro só para trocar)") } else { tr("Client Secret") },
+                self.discord_secret.clone(),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(button("discord-save", tr("Salvar e conectar")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_discord(cx))))
+                    .when(d.state == S::NeedsAuthorization, |c| {
+                        c.child(button("discord-authorize", tr("Autorizar no Discord")).on_click(cx.listener(|this, _: &ClickEvent, _, _| {
+                            this.send_discord(deckcore::DiscordRequest::Authorize)
+                        })))
+                    })
+                    .when(configured, |c| {
+                        c.child(button("discord-forget", tr("Desconectar")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.send_discord(deckcore::DiscordRequest::Forget);
+                            this.discord_client_id.update(cx, |i, cx| i.set_text("", cx));
+                            cx.notify()
+                        })))
+                    }),
+            )
+            .child(hint(tr(
+                "Como configurar (uma vez):\n1. Abra o portal de desenvolvedores do Discord e crie um aplicativo (o nome pode ser Portfifine).\n2. Em OAuth2, copie o Client ID e o Client Secret e adicione http://localhost em Redirects.\n3. Cole os dois aqui e clique em Salvar e conectar. O Discord abre uma janela pedindo para autorizar.\nFicam guardados criptografados neste PC.",
+            )))
+            .child(
+                div().flex().child(
+                    button("discord-portal", tr("Abrir o portal do Discord"))
+                        .on_click(|_, _, cx| cx.open_url("https://discord.com/developers/applications")),
+                ),
+            )
     }
 
     fn device_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -3414,6 +3569,7 @@ impl DeckStudio {
             .child(section(tr("Rotação do deck"), self.rotation_picker(cx)))
             .child(section(tr("Aparelho"), self.device_section(cx)))
             .child(section(tr("OBS Studio"), self.obs_settings(cx)))
+            .child(section("Discord", self.discord_settings(cx)))
             .child(section(
                 tr("Iniciar com o Windows"),
                 div()
@@ -4378,6 +4534,94 @@ impl DeckStudio {
                     .into_any_element()
             }
             Action::StopSounds => hint(tr("Para todos os sons iniciados por \"Tocar som\".")).into_any_element(),
+            Action::Discord { command } => {
+                use deckcore::DiscordCommand;
+                let current = command.clone();
+                let mut list = div().flex().flex_wrap().gap_2();
+                let options = [
+                    DiscordCommand::ToggleMute,
+                    DiscordCommand::ToggleDeafen,
+                    DiscordCommand::LeaveVoice,
+                    DiscordCommand::JoinVoice { channel: String::new() },
+                ];
+                for (n, option) in options.into_iter().enumerate() {
+                    let set = set.clone();
+                    let active = std::mem::discriminant(&option) == std::mem::discriminant(&current);
+                    // Switching to "join" keeps a channel typed before.
+                    let next = match (&option, &current) {
+                        (DiscordCommand::JoinVoice { .. }, DiscordCommand::JoinVoice { channel }) => DiscordCommand::JoinVoice { channel: channel.clone() },
+                        _ => option.clone(),
+                    };
+                    list = list.child(
+                        chip(SharedString::from(format!("discord-{field:?}-{n}")), option.label(), active)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Discord { command: next.clone() }, cx))),
+                    );
+                }
+                let mut col = div().flex().flex_col().gap_2().child(list);
+                if let DiscordCommand::JoinVoice { channel } = &current {
+                    let chosen = self.discord.channel(channel).map(|c| format!("{} · {}", c.name, c.server));
+                    let open = self.menu.is_some_and(|(k, _)| k == MenuKind::DiscordChannels(field));
+                    let has_list = !self.discord.channels.is_empty();
+                    col = col.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("discord-pick-{field:?}")))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .px_3()
+                                    .py_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(SURFACE))
+                                    .border_1()
+                                    .border_color(rgb(if open { ACCENT } else { BORDER }))
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .hover(|s| s.border_color(rgb(ACCENT)))
+                                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(match (&chosen, channel.is_empty()) {
+                                        (Some(name), _) => name.clone(),
+                                        (None, true) => tr("Escolher canal…").to_string(),
+                                        (None, false) => trf("Canal {}", &[&channel]),
+                                    }))
+                                    .child(crate::ui_icons::icon("chevron-down").size_3p5().text_color(rgb(MUTED)))
+                                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                                        this.menu = Some((MenuKind::DiscordChannels(field), ev.position()));
+                                        cx.notify()
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("discord-refresh-{field:?}")))
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(rgb(ACCENT))
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .child(tr("Atualizar lista"))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send_discord(deckcore::DiscordRequest::RefreshChannels))),
+                            ),
+                    );
+                    if !has_list {
+                        // Without a list (not connected yet): the id can still be pasted.
+                        col = col
+                            .child(self.field(field, cx))
+                            .child(hint(tr("No Discord: Configurações → Avançado → ative o Modo desenvolvedor. Depois, botão direito no canal de voz → Copiar ID do canal.")));
+                    } else if self.discord.in_channel(channel) {
+                        col = col.child(hint(tr("Você está neste canal agora: a tecla fica acesa.")));
+                    }
+                }
+                if !self.discord.ready() {
+                    col = col.child(hint(tr("O Discord ainda não está conectado: configure em Sistema → Discord.")));
+                }
+                col.into_any_element()
+            }
             Action::Timer { seconds, sound } => {
                 let (seconds, sound) = (*seconds, sound.clone());
                 let pick = set.clone();
