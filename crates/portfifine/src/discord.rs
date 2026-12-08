@@ -172,15 +172,16 @@ struct Pipe {
 
 impl Pipe {
     /// The first of `discord-ipc-0` … `-9` that opens (several Discord builds can run at once).
-    fn open() -> Option<Pipe> {
-        (0..10).find_map(|i| {
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(format!(r"\\.\pipe\discord-ipc-{i}"))
-                .ok()
-                .map(|file| Pipe { file, frames: proto::Frames::default() })
-        })
+    /// `Err(true)`: a channel exists but access is denied (Discord running as administrator).
+    fn open() -> Result<Pipe, bool> {
+        let mut denied = false;
+        for i in 0..10 {
+            match OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")) {
+                Ok(file) => return Ok(Pipe { file, frames: proto::Frames::default() }),
+                Err(e) => denied |= e.kind() == io::ErrorKind::PermissionDenied,
+            }
+        }
+        Err(denied)
     }
 
     fn send(&mut self, op: u32, body: &Value) -> io::Result<()> {
@@ -394,11 +395,14 @@ impl Client {
                     self.idle(None)
                 }
                 Some(creds) => match Pipe::open() {
-                    None => {
-                        self.state(DiscordState::Closed);
+                    Err(denied) => {
+                        if denied && self.status.state != DiscordState::Elevated {
+                            winsys::log::warn("discord: it runs as administrator; access to its channel is denied");
+                        }
+                        self.state(if denied { DiscordState::Elevated } else { DiscordState::Closed });
                         self.idle(Some(RETRY))
                     }
-                    Some(pipe) => {
+                    Ok(pipe) => {
                         let end = self.session(pipe, &creds);
                         if matches!(end, End::Lost) {
                             winsys::log::info("discord: connection closed");
@@ -443,6 +447,7 @@ impl Client {
         match self.status.state {
             DiscordState::NotConfigured => tr("Discord não configurado: veja Sistema → Discord").into(),
             DiscordState::Closed => tr("O Discord não está aberto").into(),
+            DiscordState::Elevated => tr("O Discord está como administrador: feche e abra normalmente").into(),
             DiscordState::NeedsAuthorization | DiscordState::WaitingForApproval => {
                 tr("Autorize o Portfifine no Discord (Sistema → Discord)").into()
             }
@@ -870,9 +875,12 @@ mod tests {
     #[test]
     #[ignore]
     fn discord_pipe_answers_the_handshake() {
-        let Some(mut pipe) = Pipe::open() else {
-            eprintln!("Discord is not running");
-            return;
+        let mut pipe = match Pipe::open() {
+            Ok(p) => p,
+            Err(denied) => {
+                eprintln!("{}", if denied { "Discord runs as administrator" } else { "Discord is not running" });
+                return;
+            }
         };
         pipe.send(proto::HANDSHAKE, &proto::handshake("1")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

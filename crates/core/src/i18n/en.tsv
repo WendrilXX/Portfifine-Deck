@@ -718,3 +718,91 @@ Canal {}	Channel {}
 Atualizar lista	Refresh list
 Você está neste canal agora: a tecla fica acesa.	You are in this channel now: the key is lit.
 Fora de canal	Not in a channel
+Geral	General
+Integrações	Integrations
+Dados e backup	Data and backup
+Idioma e como o Portfifine começa	Language and how Portfifine starts
+O aparelho conectado, o brilho e a tela	The connected device, brightness and screen
+Programas que o deck controla	Programs the deck controls
+Seus perfis ficam só neste PC	Your profiles stay on this PC
+Versão, atualizações e eventos	Version, updates and events
+inicial	start-up
+troca sozinho	auto-switches
++ Novo perfil	+ New profile
+Trazer perfis de:	Bring profiles from:
+Exportar…	Export…
+Subir na lista	Move up
+Descer na lista	Move down
+Nenhum programa ligado a este perfil	No program linked to this profile
+Adicione um abaixo: quando ele estiver em foco, o deck troca para cá.	Add one below: while it is in focus, the deck switches here.
+Programas abertos ▾	Open programs ▾
+Ao ligar o deck	When the deck starts
+O deck funciona assim que o PC liga. Também dá para mudar pelo menu do ícone da bandeja.	The deck works as soon as the PC starts. You can also change this from the tray icon menu.
+Abrir esta janela junto	Open this window too
+Automático segue o idioma do Windows.	Automatic follows the Windows language.
+Ao ligar o PC	When the PC starts
+App da Fifine	Fifine app
+Avisar quando ele abrir	Warn when it opens
+Pergunta se pode fechá-lo: os dois controlando o deck fazem as teclas piscarem.	Asks to close it: both driving the deck make the keys flicker.
+Número de série	Serial number
+Qual deck usar	Which deck to use
+Vários decks conectados.	Several decks connected.
+Tela das teclas	Key screens
+Sem uso. O próximo toque só acende.	When idle. The next press only wakes it.
+Rotação	Rotation
+Para usar o deck de lado ou de cabeça para baixo.	To use the deck sideways or upside down.
+Funciona sozinho com o app do Spotify aberto; não precisa de conta nem de configuração.	Works by itself with the Spotify app open; no account or setup needed.
+Pronto	Ready
+Pasta de dados	Data folder
+Registros	Logs
+Nenhuma ainda. Uma é criada quando você restaura o padrão.	None yet. One is made when you reset to defaults.
+Restaurar padrão	Reset to defaults
+Apaga perfis, páginas e teclas. Uma cópia de segurança é salva antes.	Erases profiles, pages and keys. A backup is saved first.
+Cópias de segurança	Backups
+Zona de risco	Danger zone
+Versão {}	Version {}
+Seus perfis e configurações são mantidos.	Your profiles and settings are kept.
+Ocultar conexão	Hide connection
+Editar conexão	Edit connection
+Ver ações	See actions
+Sem conexão	No connection
+Cenas, gravação, transmissão e áudio direto no deck	Scenes, recording, streaming and audio from the deck
+Pausada	Paused
+Gravando	Recording
+Parada	Stopped
+Cena atual	Current scene
+Gravação	Recording
+Transmissão	Stream
+Ao vivo	Live
+Ligada	On
+Desligada	Off
+Leva 1 minuto: ative o servidor WebSocket no OBS e cole a senha aqui.	Takes a minute: turn on OBS's WebSocket server and paste the password here.
+Fontes	Sources
+No OBS, abra Ferramentas → Configurações do servidor WebSocket e ative o servidor.	In OBS, open Tools → WebSocket Server Settings and enable the server.
+Clique em Mostrar informações de conexão, copie a senha e cole aqui.	Click Show Connect Info, copy the password and paste it here.
+Discord fechado	Discord closed
+Falta autorizar	Needs authorization
+Aguardando você	Waiting for you
+Mutar, ensurdecer e trocar de canal de voz pelo deck	Mute, deafen and switch voice channels from the deck
+Conta	Account
+Mutado	Muted
+Ensurdecido	Deafened
+Canal de voz	Voice channel
+Abra o Discord: o Portfifine conecta sozinho.	Open Discord: Portfifine connects by itself.
+O Discord precisa da sua permissão uma vez.	Discord needs your permission once.
+Configuração única de uns 2 minutos, com um app seu no portal do Discord.	One-time setup of about 2 minutes, with your own app in the Discord portal.
+Mutar	Mute
+Ensurdecer	Deafen
+Entrar no canal	Join channel
+Sair do canal	Leave channel
+Crie um aplicativo no portal de desenvolvedores (o nome pode ser Portfifine).	Create an application in the developer portal (it can be called Portfifine).
+Copiado	Copied
+Em OAuth2 → Redirects, adicione este endereço e salve:	Under OAuth2 → Redirects, add this address and save:
+Ainda em OAuth2, copie o Client ID e o Client Secret e cole aqui:	Still under OAuth2, copy the Client ID and Client Secret and paste them here:
+Guardados criptografados neste PC.	Stored encrypted on this PC.
+Sem configuração	No setup needed
+Tocar/pausar	Play/pause
+Capa da música	Album art
+O Discord está como administrador: feche e abra normalmente	Discord is running as administrator: close it and open it normally
+Como administrador	Running as admin
+O Discord está rodando como administrador, e o Windows não deixa um programa normal falar com ele. Feche o Discord pela bandeja (botão direito → Sair) e abra de novo normalmente, sem "Executar como administrador".	Discord is running as administrator, and Windows will not let a normal program talk to it. Quit Discord from the tray (right-click → Quit) and open it again normally, without "Run as administrator".

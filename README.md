@@ -15,7 +15,7 @@ Windows 10/11.
 > Portfifine is an independent project. It is not made by, affiliated with or endorsed by Fifine
 > or Mirabox.
 
-![The Portfifine editor: a 15-key deck with OBS, Spotify, volume and timer keys](docs/screenshots/editor.png)
+![The Portfifine editor: a 15-key deck with OBS, Spotify, Discord, timer and shortcut keys](docs/screenshots/editor.png)
 
 ## Why switch
 
@@ -78,9 +78,7 @@ deck keeps working on a single 28 MB background process.
 
 ## Screenshots
 
-| Store | Settings |
-|---|---|
-| ![Plugin store with the Mirabox catalog](docs/screenshots/store.png) | ![System settings: brightness, language, sleep, rotation and device info](docs/screenshots/system.png) |
+![Plugin store with the Mirabox catalog](docs/screenshots/store.png)
 
 ## Install
 
@@ -113,6 +111,9 @@ through a Discord application of your own, created once:
 
 The Client Secret and the sign-in are stored encrypted for your Windows account in
 `%APPDATA%\Portfifine\discord.dat`. They are never written to your profiles or to the logs.
+
+If Portfifine says Discord is **running as administrator**, quit Discord and open it normally.
+Windows does not let a normal program talk to an elevated one.
 
 ## Build
 

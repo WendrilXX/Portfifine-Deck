@@ -40,6 +40,8 @@ pub enum DiscordState {
     NotConfigured,
     /// Discord is not running (no command channel).
     Closed,
+    /// Discord runs as administrator, so Windows won't let a normal program reach it.
+    Elevated,
     Connecting,
     /// Connected, but Portfifine was never authorized (or the authorization was revoked).
     NeedsAuthorization,

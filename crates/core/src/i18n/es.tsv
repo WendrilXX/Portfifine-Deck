@@ -718,3 +718,91 @@ Canal {}	Canal {}
 Atualizar lista	Actualizar lista
 Você está neste canal agora: a tecla fica acesa.	Estás en este canal ahora: la tecla está encendida.
 Fora de canal	Fuera de canal
+Geral	General
+Integrações	Integraciones
+Dados e backup	Datos y copias
+Idioma e como o Portfifine começa	Idioma y cómo se inicia Portfifine
+O aparelho conectado, o brilho e a tela	El aparato conectado, el brillo y la pantalla
+Programas que o deck controla	Programas que controla el deck
+Seus perfis ficam só neste PC	Tus perfiles se quedan en este PC
+Versão, atualizações e eventos	Versión, actualizaciones y eventos
+inicial	inicial
+troca sozinho	cambia solo
++ Novo perfil	+ Nuevo perfil
+Trazer perfis de:	Traer perfiles de:
+Exportar…	Exportar…
+Subir na lista	Subir en la lista
+Descer na lista	Bajar en la lista
+Nenhum programa ligado a este perfil	Ningún programa vinculado a este perfil
+Adicione um abaixo: quando ele estiver em foco, o deck troca para cá.	Añade uno abajo: cuando esté en primer plano, el deck cambia aquí.
+Programas abertos ▾	Programas abiertos ▾
+Ao ligar o deck	Al encender el deck
+O deck funciona assim que o PC liga. Também dá para mudar pelo menu do ícone da bandeja.	El deck funciona en cuanto enciende el PC. También puedes cambiarlo desde el menú del icono de la bandeja.
+Abrir esta janela junto	Abrir también esta ventana
+Automático segue o idioma do Windows.	Automático sigue el idioma de Windows.
+Ao ligar o PC	Al encender el PC
+App da Fifine	App de Fifine
+Avisar quando ele abrir	Avisar cuando se abra
+Pergunta se pode fechá-lo: os dois controlando o deck fazem as teclas piscarem.	Pregunta si puede cerrarla: las dos controlando el deck hacen parpadear las teclas.
+Número de série	Número de serie
+Qual deck usar	Qué deck usar
+Vários decks conectados.	Varios decks conectados.
+Tela das teclas	Pantalla de las teclas
+Sem uso. O próximo toque só acende.	Sin uso. El siguiente toque solo la enciende.
+Rotação	Rotación
+Para usar o deck de lado ou de cabeça para baixo.	Para usar el deck de lado o boca abajo.
+Funciona sozinho com o app do Spotify aberto; não precisa de conta nem de configuração.	Funciona solo con la app de Spotify abierta; no necesita cuenta ni configuración.
+Pronto	Listo
+Pasta de dados	Carpeta de datos
+Registros	Registros
+Nenhuma ainda. Uma é criada quando você restaura o padrão.	Ninguna todavía. Se crea una al restaurar los valores.
+Restaurar padrão	Restaurar valores
+Apaga perfis, páginas e teclas. Uma cópia de segurança é salva antes.	Borra perfiles, páginas y teclas. Antes se guarda una copia de seguridad.
+Cópias de segurança	Copias de seguridad
+Zona de risco	Zona de riesgo
+Versão {}	Versión {}
+Seus perfis e configurações são mantidos.	Tus perfiles y ajustes se conservan.
+Ocultar conexão	Ocultar conexión
+Editar conexão	Editar conexión
+Ver ações	Ver acciones
+Sem conexão	Sin conexión
+Cenas, gravação, transmissão e áudio direto no deck	Escenas, grabación, transmisión y audio desde el deck
+Pausada	Pausada
+Gravando	Grabando
+Parada	Detenida
+Cena atual	Escena actual
+Gravação	Grabación
+Transmissão	Transmisión
+Ao vivo	En vivo
+Ligada	Encendida
+Desligada	Apagada
+Leva 1 minuto: ative o servidor WebSocket no OBS e cole a senha aqui.	Toma un minuto: activa el servidor WebSocket de OBS y pega la contraseña aquí.
+Fontes	Fuentes
+No OBS, abra Ferramentas → Configurações do servidor WebSocket e ative o servidor.	En OBS, abre Herramientas → Ajustes del servidor WebSocket y activa el servidor.
+Clique em Mostrar informações de conexão, copie a senha e cole aqui.	Haz clic en Mostrar información de conexión, copia la contraseña y pégala aquí.
+Discord fechado	Discord cerrado
+Falta autorizar	Falta autorizar
+Aguardando você	Esperándote
+Mutar, ensurdecer e trocar de canal de voz pelo deck	Silenciar, ensordecer y cambiar de canal de voz desde el deck
+Conta	Cuenta
+Mutado	Silenciado
+Ensurdecido	Ensordecido
+Canal de voz	Canal de voz
+Abra o Discord: o Portfifine conecta sozinho.	Abre Discord: Portfifine se conecta solo.
+O Discord precisa da sua permissão uma vez.	Discord necesita tu permiso una vez.
+Configuração única de uns 2 minutos, com um app seu no portal do Discord.	Configuración única de unos 2 minutos, con una app tuya en el portal de Discord.
+Mutar	Silenciar
+Ensurdecer	Ensordecer
+Entrar no canal	Entrar al canal
+Sair do canal	Salir del canal
+Crie um aplicativo no portal de desenvolvedores (o nome pode ser Portfifine).	Crea una aplicación en el portal de desarrolladores (puede llamarse Portfifine).
+Copiado	Copiado
+Em OAuth2 → Redirects, adicione este endereço e salve:	En OAuth2 → Redirects, añade esta dirección y guarda:
+Ainda em OAuth2, copie o Client ID e o Client Secret e cole aqui:	También en OAuth2, copia el Client ID y el Client Secret y pégalos aquí:
+Guardados criptografados neste PC.	Se guardan cifrados en este PC.
+Sem configuração	Sin configuración
+Tocar/pausar	Reproducir/pausar
+Capa da música	Carátula
+O Discord está como administrador: feche e abra normalmente	Discord está como administrador: ciérralo y ábrelo normalmente
+Como administrador	Como administrador
+O Discord está rodando como administrador, e o Windows não deixa um programa normal falar com ele. Feche o Discord pela bandeja (botão direito → Sair) e abra de novo normalmente, sem "Executar como administrador".	Discord se está ejecutando como administrador y Windows no deja que un programa normal se comunique con él. Cierra Discord desde la bandeja (clic derecho → Salir) y ábrelo de nuevo normalmente, sin "Ejecutar como administrador".
