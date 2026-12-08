@@ -29,6 +29,8 @@ const TOKEN_URL: &str = "https://discord.com/api/oauth2/token";
 /// Must be listed under OAuth2 → Redirects in the user's Discord application.
 pub const REDIRECT_URI: &str = "http://localhost";
 const RETRY: Duration = Duration::from_secs(3);
+/// After a failure that may pass by itself (no internet, server hiccup).
+const RETRY_LATER: Duration = Duration::from_secs(15);
 const REPLY_WAIT: Duration = Duration::from_secs(10);
 /// How long Discord's "Authorize" window may stay open.
 const APPROVAL_WAIT: Duration = Duration::from_secs(180);
@@ -297,27 +299,55 @@ mod store {
 // ---------- OAuth token ----------
 
 /// Exchanges a code or a refresh token for (access token, refresh token).
-fn token(form: &[(&str, &str)]) -> Result<(String, Option<String>), String> {
+fn token(form: &[(&str, &str)]) -> Result<(String, Option<String>), TokenError> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(concat!("Portfifine/", env!("CARGO_PKG_VERSION"))).build();
+    // No network, a timeout, a server hiccup: nothing wrong with the authorization.
+    let later = |message: String| TokenError { message, kind: Failure::Later };
     let text = match agent.post(TOKEN_URL).send_form(form) {
-        Ok(r) => r.into_string().map_err(|e| e.to_string())?,
-        Err(ureq::Error::Status(_, r)) => {
+        Ok(r) => r.into_string().map_err(|e| later(e.to_string()))?,
+        Err(ureq::Error::Status(status, r)) => {
             let body: Value = serde_json::from_str(&r.into_string().unwrap_or_default()).unwrap_or(Value::Null);
-            return Err(match body["error"].as_str() {
-                Some("invalid_client") => tr("Client ID ou Client Secret errado").to_string(),
-                Some("invalid_grant") => tr("autorização expirada; autorize de novo").to_string(),
-                Some("invalid_request") if body.to_string().contains("redirect") => {
-                    trf("adicione {} em OAuth2 → Redirects no app do Discord", &[&REDIRECT_URI])
-                }
-                Some(other) => trf("o Discord recusou ({})", &[&other]),
-                None => tr("o Discord recusou o pedido").to_string(),
-            });
+            return Err(token_error(status, &body));
         }
-        Err(e) => return Err(trf("sem conexão com o Discord ({})", &[&e])),
+        Err(e) => return Err(later(trf("sem conexão com o Discord ({})", &[&e]))),
     };
-    let body: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let access = body["access_token"].as_str().ok_or_else(|| tr("resposta sem token").to_string())?;
+    let body: Value = serde_json::from_str(&text).map_err(|e| later(e.to_string()))?;
+    let access = body["access_token"].as_str().ok_or_else(|| later(tr("resposta sem token").to_string()))?;
     Ok((access.to_string(), body["refresh_token"].as_str().map(str::to_string)))
+}
+
+/// What a refused token request means.
+#[derive(Debug, PartialEq)]
+enum Failure {
+    /// The authorization was revoked or expired: only a new "Authorize" fixes it.
+    Revoked,
+    /// Wrong Client ID or Secret: only new credentials fix it.
+    Credentials,
+    /// Anything else: keep the authorization and try again.
+    Later,
+}
+
+struct TokenError {
+    message: String,
+    kind: Failure,
+}
+
+fn token_error(status: u16, body: &Value) -> TokenError {
+    let (message, kind) = match body["error"].as_str() {
+        Some("invalid_client") => (tr("Client ID ou Client Secret errado").to_string(), Failure::Credentials),
+        Some("invalid_grant") => (tr("autorização expirada; autorize de novo").to_string(), Failure::Revoked),
+        Some("invalid_request") if body.to_string().contains("redirect") => {
+            (trf("adicione {} em OAuth2 → Redirects no app do Discord", &[&REDIRECT_URI]), Failure::Credentials)
+        }
+        Some(other) => (trf("o Discord recusou ({})", &[&other]), Failure::Later),
+        None => (trf("o Discord recusou ({})", &[&status]), Failure::Later),
+    };
+    TokenError { message, kind }
+}
+
+/// The authorization to keep when credentials are saved again: only for the same app.
+fn kept_authorization(old: Option<&store::Saved>, client_id: &str, client_secret: &str) -> Option<String> {
+    old.filter(|s| s.client_id == client_id && s.client_secret == client_secret).and_then(|s| s.refresh_token.clone())
 }
 
 // ---------- the client ----------
@@ -459,7 +489,9 @@ impl Client {
     fn request(&mut self, request: DiscordRequest) -> Option<End> {
         match request {
             DiscordRequest::SetCredentials { client_id, client_secret } => {
-                let saved = store::Saved { client_id: client_id.trim().to_string(), client_secret: client_secret.trim().to_string(), refresh_token: None };
+                let (client_id, client_secret) = (client_id.trim().to_string(), client_secret.trim().to_string());
+                let refresh_token = kept_authorization(self.saved.as_ref(), &client_id, &client_secret);
+                let saved = store::Saved { client_id, client_secret, refresh_token };
                 if let Err(e) = store::save(&saved) {
                     self.fail(trf("não foi possível guardar as credenciais ({})", &[&e]));
                     return None;
@@ -550,10 +582,15 @@ impl Client {
                 Ok(Some((proto::FRAME, f))) if f["evt"] == "READY" => break,
                 Ok(Some((proto::CLOSE, f))) => {
                     let code = f["code"].as_u64().unwrap_or(0);
-                    self.fail(if code == 4000 { tr("Client ID inválido").into() } else { trf("o Discord recusou a conexão ({})", &[&code]) });
-                    self.state(DiscordState::NeedsAuthorization);
-                    // A wrong Client ID will not get better by itself: wait for new credentials.
-                    return self.idle(None);
+                    if code == 4000 {
+                        // A wrong Client ID will not get better by itself: wait for new credentials.
+                        self.fail(tr("Client ID inválido").into());
+                        self.state(DiscordState::NeedsAuthorization);
+                        return self.idle(None);
+                    }
+                    // E.g. 1000 while Discord is closing or restarting: try again shortly.
+                    winsys::log::info(format!("discord: connection refused ({code}); trying again"));
+                    return self.idle(Some(RETRY));
                 }
                 Ok(Some(_)) => {}
                 Ok(None) if Instant::now() < deadline => thread::sleep(IDLE),
@@ -575,8 +612,16 @@ impl Client {
                         break access;
                     }
                     Err(e) => {
-                        self.fail(e);
-                        self.keep_refresh(None);
+                        self.fail(e.message);
+                        match e.kind {
+                            Failure::Revoked => self.keep_refresh(None),
+                            Failure::Credentials => {
+                                self.state(DiscordState::NeedsAuthorization);
+                                return self.idle(None);
+                            }
+                            // No internet right after the PC starts, for instance.
+                            Failure::Later => return self.idle(Some(RETRY_LATER)),
+                        }
                     }
                 }
             }
@@ -610,7 +655,7 @@ impl Client {
                     self.keep_refresh(refresh);
                     break access;
                 }
-                Err(e) => self.fail(e),
+                Err(e) => self.fail(e.message),
             }
         };
 
@@ -618,9 +663,9 @@ impl Client {
         let user = match self.call(&mut pipe, "AUTHENTICATE", json!({ "access_token": access }), REPLY_WAIT) {
             Ok(f) => proto::user_name(&f),
             Err(e) => {
+                // The saved authorization stays: the next try signs in again with it.
                 self.fail(trf("o Discord não aceitou o login ({})", &[&e]));
-                self.keep_refresh(None);
-                return End::Lost;
+                return self.idle(Some(RETRY_LATER));
             }
         };
         let voice = self.call(&mut pipe, "GET_VOICE_SETTINGS", json!({}), REPLY_WAIT).ok();
@@ -897,6 +942,21 @@ mod tests {
             }
         }
         panic!("no reply");
+    }
+
+    #[test]
+    fn only_a_revoked_authorization_is_dropped() {
+        let kind = |status: u16, error: &str| token_error(status, &json!({ "error": error })).kind;
+        assert_eq!(kind(400, "invalid_grant"), Failure::Revoked);
+        assert_eq!(kind(401, "invalid_client"), Failure::Credentials);
+        assert_eq!(kind(500, "server_error"), Failure::Later);
+        assert_eq!(token_error(429, &Value::Null).kind, Failure::Later, "rate limited");
+
+        let old = store::Saved { client_id: "1".into(), client_secret: "s".into(), refresh_token: Some("r".into()) };
+        assert_eq!(kept_authorization(Some(&old), "1", "s").as_deref(), Some("r"), "same app: no new Authorize");
+        assert_eq!(kept_authorization(Some(&old), "2", "s"), None);
+        assert_eq!(kept_authorization(Some(&old), "1", "other"), None);
+        assert_eq!(kept_authorization(None, "1", "s"), None);
     }
 
     #[test]
