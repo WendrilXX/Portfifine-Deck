@@ -151,6 +151,16 @@ tray) and open the editor from the tray icon.
 Settings, profiles and imported icons live in `%APPDATA%\Portfifine`, and uninstalling keeps
 them. The plugin web cache lives in `%LOCALAPPDATA%\Portfifine`.
 
+## Contributing
+
+Pull requests are welcome. Please open them against the **`develop`** branch, not `main`:
+
+* `main` holds what has been validated and released; every `vX.Y.Z` release is built from it.
+* `develop` is where new work lands and gets tested. When it is validated, it is merged into `main`.
+
+Before opening a PR, run `cargo test --workspace`. If you add support for another D6 hardware
+revision, see [docs/D6_REVISIONS.md](docs/D6_REVISIONS.md): it is one row in a table.
+
 ## License
 
 [MIT](LICENSE). `libspotifyctl.dll` in `third_party/` has its own MIT license.
