@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "deck"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "hidapi",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "deckcore"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -4976,7 +4976,7 @@ checksum = "5da3b0203fd7ee5720aa0b5e790b591aa5d3f41c3ed2c34a3a393382198af2f7"
 
 [[package]]
 name = "portfifine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -5001,7 +5001,7 @@ dependencies = [
 
 [[package]]
 name = "portfifine-editor"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "async-channel 2.5.0",
  "deckcore",
@@ -5019,7 +5019,7 @@ dependencies = [
 
 [[package]]
 name = "portfifine-inspector"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde_json",
  "tao",
@@ -8566,7 +8566,7 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
 name = "winsys"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "async-channel 2.5.0",
  "windows-sys 0.59.0",
