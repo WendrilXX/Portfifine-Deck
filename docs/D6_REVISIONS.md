@@ -14,7 +14,7 @@ the devices use different output packet sizes.
 | Output payload | 512 bytes | 1024 bytes |
 | Windows output report, including report ID 0 | 513 bytes | 1025 bytes |
 | Input payload | 512 bytes | 512 bytes |
-| Encoded JPEG | 105×105 | 128×128, unchanged |
+| Encoded JPEG | 100×100 | 128×128, unchanged |
 | Rotation | 180° | 180°, unchanged |
 | Horizontal correction | none | 7 px, unchanged |
 
@@ -24,12 +24,13 @@ report ID. The Windows HID API still requires the leading zero byte on writes.
 Commands and JPEG chunks must use the same per-device payload size; leaving the
 image chunk size at 1024 would send incomplete/misaligned images on 0007.
 
-The 105 px JPEG format comes from
-[opendeck-ampgd6](https://github.com/shugotekitten/opendeck-ampgd6/blob/main/src/mappings.rs)
-and displayed numbered tiles successfully on the tested device. It is a compatible
-input image size, **not a measurement of the native LCD resolution**. The 7 px
-correction was measured upstream on 0060 and is not applied to 0007 without evidence
-that it needs the same correction. Edge-to-edge calibration remains to be done.
+The 100×100 key-image canvas matches the installed FIFINE Control Deck application's
+`Utilities::getDeviceSize("D6")` result. The independently hardware-tested
+[Companion D6 definition](https://github.com/Lyagva/companion-surface-mirabox-stream-dock/blob/b79976bb0101cabbe80c0e1654123444685db888/src/models/Fifine-D6.ts)
+also uses 100×100 for PID 0007. The final format displayed numbered tiles 1–15 on
+the tested device and was checked by camera. This is the **per-key image canvas,
+not the resolution of the entire LCD panel**. The 7 px correction was measured
+upstream on 0060 and is not applied to 0007 without evidence that it needs it.
 
 The renderer continues to generate canonical 128 px artwork. The selected revision
 is carried through both still-image and animation encoding. Existing encoding helpers

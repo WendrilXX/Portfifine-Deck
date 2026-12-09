@@ -3,7 +3,7 @@
 The reference design is the Elgato Stream Deck (SDK v3). The target is the **fifine AmpliGame D6**
 (USB 3142:0007 and 3142:0060):
 * 15 LCD keys in a 3×5 grid;
-* 128×128 canonical artwork, encoded as 105×105 on 0007 and 128×128 on 0060
+* 128×128 canonical artwork, encoded as 100×100 on 0007 and 128×128 on 0060
   ([revision parameters and verification](D6_REVISIONS.md));
 * no dials or touch strip;
 * separate **press** and **release** events.

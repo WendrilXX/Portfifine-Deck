@@ -7,7 +7,7 @@
 //! * output payloads are 512 bytes on PID 0007, 1024 on PID 0060; input is 512 bytes;
 //! * Windows output reports include an additional zero report-id byte;
 //! * commands start with `CRT\0\0`; JPEGs are rotated 180 degrees;
-//! * PID 0007 uses the compatible 105 px format; PID 0060 retains its measured 128 px format;
+//! * PID 0007 uses the vendor application's 100x100 key canvas; PID 0060 retains its measured 128 px format;
 //! * input reports look like `ACK\0\0OK\0\0 <key> <state>` with state 1 = pressed, 0 = released;
 //! * the two directions number the keys differently (both left to right):
 //!   image ids 1..=15 start at the **bottom** row, input ids 1..=15 start at the **top** row.
@@ -43,14 +43,25 @@ pub struct Spec {
     pub screen_offset_x: i32,
 }
 
-/// PID 0007, firmware V2.D6.00.002. The 512-byte payload comes from its report descriptor. The
-/// 105 px format is the compatible one used by opendeck-ampgd6 and displayed numbered tiles on
-/// the device; it is not a measurement of the native panel. No horizontal correction is known
-/// for it (the 7 px of PID 0060 was measured on that device only).
-static D6_REV1: Spec = Spec { product_id: 0x0007, name: "AmpliGame D6 (rev. 1)", output_payload: 512, image_size: 105, screen_offset_x: 0 };
+/// PID 0007, firmware V2.D6.00.002. The 512-byte payload comes from its report descriptor.
+/// FIFINE Control Deck Utilities::getDeviceSize("D6") returns the 100x100 key-image canvas,
+/// verified with numbered tiles on this device. This is not the entire LCD panel's resolution.
+/// No horizontal correction is known for it (the 7 px of PID 0060 was measured on that device only).
+static D6_REV1: Spec = Spec {
+    product_id: 0x0007,
+    name: "AmpliGame D6 (rev. 1)",
+    output_payload: 512,
+    image_size: 100,
+    screen_offset_x: 0,
+};
 /// PID 0060: measured on a real device (1024-byte payload, 128 px images, 7 px to the right).
-static D6_REV2: Spec =
-    Spec { product_id: 0x0060, name: "AmpliGame D6 (rev. 2)", output_payload: 1024, image_size: KEY_IMAGE_SIZE, screen_offset_x: SCREEN_OFFSET_X };
+static D6_REV2: Spec = Spec {
+    product_id: 0x0060,
+    name: "AmpliGame D6 (rev. 2)",
+    output_payload: 1024,
+    image_size: KEY_IMAGE_SIZE,
+    screen_offset_x: SCREEN_OFFSET_X,
+};
 
 /// Every revision Portfifine knows.
 pub static SPECS: [&Spec; 2] = [&D6_REV1, &D6_REV2];
@@ -101,7 +112,8 @@ fn looks_like_deck(vendor_id: u16, usage_page: u16, usage: u16) -> bool {
 }
 
 fn is_deck(info: &hidapi::DeviceInfo) -> bool {
-    looks_like_deck(info.vendor_id(), info.usage_page(), info.usage()) && Revision::from_product_id(info.product_id()).is_some()
+    looks_like_deck(info.vendor_id(), info.usage_page(), info.usage())
+        && Revision::from_product_id(info.product_id()).is_some()
 }
 
 /// USB product ids of decks that look like a D6 but that [`SPECS`] doesn't list, so the editor
@@ -110,7 +122,10 @@ pub fn unrecognized() -> Vec<u16> {
     let Ok(api) = HidApi::new() else { return Vec::new() };
     let mut pids: Vec<u16> = api
         .device_list()
-        .filter(|d| looks_like_deck(d.vendor_id(), d.usage_page(), d.usage()) && Revision::from_product_id(d.product_id()).is_none())
+        .filter(|d| {
+            looks_like_deck(d.vendor_id(), d.usage_page(), d.usage())
+                && Revision::from_product_id(d.product_id()).is_none()
+        })
         .map(|d| d.product_id())
         .collect();
     pids.sort_unstable();
@@ -558,7 +573,7 @@ mod tests {
     fn both_revisions_encode_their_own_image_dimensions() {
         let img = RgbImage::from_pixel(128, 128, image::Rgb([30, 80, 120]));
         let rev1 = Revision::from_product_id(0x0007).unwrap();
-        for (revision, size) in [(rev1, 105), (Revision::LEGACY, 128)] {
+        for (revision, size) in [(rev1, 100), (Revision::LEGACY, 128)] {
             let jpeg = encode_key_image_for_revision(&img, 90, 0, revision).unwrap();
             let decoded = image::load_from_memory(&jpeg).unwrap();
             assert_eq!((decoded.width(), decoded.height()), (size, size));
