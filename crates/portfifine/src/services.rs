@@ -78,7 +78,11 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                 hub.send(Event::Connected { serial, devices, firmware, model: Some(model) });
             }
             Signal::Unavailable { fifine, unknown } => {
-                hub.send(Event::Disconnected { fifine, unknown });
+                hub.send(Event::Disconnected { fifine, unknown, slow: false });
+            }
+            Signal::Slow => {
+                winsys::log::warn("listing USB devices is taking over 6 s: a device is stuck");
+                hub.send(Event::Disconnected { fifine: false, unknown: Vec::new(), slow: true });
             }
             Signal::Key { index, down } => {
                 let _ = inputs.send(if down { Input::KeyDown(index) } else { Input::KeyUp(index) });

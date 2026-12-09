@@ -3,7 +3,9 @@
 //! deck orientation and reports key events in logical (as-seen) positions.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,8 @@ pub enum Signal {
         /// Product ids of D6-like decks that [`deck::SPECS`] doesn't list.
         unknown: Vec<u16>,
     },
+    /// Listing the USB devices is taking too long: Windows has a stuck device.
+    Slow,
     /// Key event at a logical (as-seen) position.
     Key {
         index: usize,
@@ -42,6 +46,8 @@ pub enum Signal {
     },
 }
 
+/// After this long without an answer from Windows' HID enumeration, tell the user why.
+const SLOW_AFTER: Duration = Duration::from_secs(6);
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(10);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(15);
@@ -98,13 +104,29 @@ struct Built {
 
 /// Starts the deck thread. `on_signal` runs on that thread, so key presses reach the engine
 /// without passing through the UI.
-pub fn spawn(on_signal: impl Fn(Signal) + Send + 'static) -> Sender<Command> {
+pub fn spawn(on_signal: impl Fn(Signal) + Send + Sync + 'static) -> Sender<Command> {
     let (tx, rx) = mpsc::channel();
-    thread::Builder::new().name("deck".into()).spawn(move || run(rx, on_signal)).expect("spawning deck thread");
+    let signal = Arc::new(on_signal);
+    let for_watchdog = signal.clone();
+    // Opening the deck first lists every HID device, which can block for a minute or more when
+    // one of them is stuck. A watchdog says so while the deck thread is still waiting.
+    let watchdog = move |done: Arc<AtomicBool>| {
+        let signal = for_watchdog.clone();
+        let _ = thread::Builder::new().name("deck-watchdog".into()).spawn(move || {
+            thread::sleep(SLOW_AFTER);
+            if !done.load(Ordering::Relaxed) {
+                signal(Signal::Slow);
+            }
+        });
+    };
+    thread::Builder::new()
+        .name("deck".into())
+        .spawn(move || run(rx, move |s| signal(s), watchdog))
+        .expect("spawning deck thread");
     tx
 }
 
-fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
+fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl Fn(Arc<AtomicBool>)) {
     let mut brightness = 80u8;
     let mut rotation = 0u16;
     let mut preferred: Option<String> = None;
@@ -114,7 +136,11 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
     let (built_tx, built) = mpsc::channel::<Built>();
     let mut generations = [0u64; KEY_COUNT as usize];
     loop {
-        let deck = match Deck::open_preferred(preferred.as_deref()) {
+        let done = Arc::new(AtomicBool::new(false));
+        watchdog(done.clone());
+        let opened = Deck::open_preferred(preferred.as_deref());
+        done.store(true, Ordering::Relaxed);
+        let deck = match opened {
             Ok(d) => d,
             Err(e) => {
                 let fifine = winsys::process::is_running(winsys::process::FIFINE_EXE);

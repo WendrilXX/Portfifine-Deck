@@ -151,6 +151,14 @@ tray) and open the editor from the tray icon.
 Settings, profiles and imported icons live in `%APPDATA%\Portfifine`, and uninstalling keeps
 them. The plugin web cache lives in `%LOCALAPPDATA%\Portfifine`.
 
+## Troubleshooting
+
+**The editor keeps saying "searching" for the deck.** Check the USB cable first. If the Deck page
+says *Windows is slow to list USB devices*, a USB device is stuck (this can happen right after
+an update closes the old core in the middle of a transfer). Unplug the deck's cable, wait a few
+seconds and plug it back in; if that is not enough, unplug the other Fifine devices or restart
+the PC. Portfifine finds the deck again by itself once Windows answers.
+
 ## Contributing
 
 Pull requests are welcome. Please open them against the **`develop`** branch, not `main`:

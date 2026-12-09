@@ -182,6 +182,8 @@ pub struct DeckStudio {
     model: Option<String>,
     /// USB product ids of D6-like decks this version doesn't know (shown instead of "searching").
     unknown_decks: Vec<u16>,
+    /// Windows is slow to list USB devices (a stuck device), so the deck isn't found yet.
+    usb_slow: bool,
     /// Installed plugins (from the core) and the port their settings pages connect to.
     plugins: Vec<deckcore::PluginInfo>,
     plugin_port: u16,
@@ -312,6 +314,7 @@ impl DeckStudio {
             firmware: None,
             model: None,
             unknown_decks: Vec::new(),
+            usb_slow: false,
             plugins: Vec::new(),
             plugin_port: 0,
             inspector: None,
@@ -513,17 +516,26 @@ impl DeckStudio {
                 self.firmware = firmware;
                 self.model = model;
                 self.unknown_decks.clear();
+                self.usb_slow = false;
                 self.push_log(tr("Deck conectado"));
                 self.link = Link::Online(serial);
                 self.devices = devices;
             }
             Event::Disconnected { fifine: true, .. } => {
+                self.usb_slow = false;
                 if !matches!(self.link, Link::Fifine) {
                     self.push_log(tr("O fifine Control Deck está usando o deck"));
                 }
                 self.link = Link::Fifine;
             }
-            Event::Disconnected { fifine: false, unknown } => {
+            Event::Disconnected { fifine: false, slow: true, .. } => {
+                if !self.usb_slow {
+                    self.push_log(tr("O Windows demorou para listar o USB: reconecte o cabo do deck"));
+                }
+                self.usb_slow = true;
+            }
+            Event::Disconnected { fifine: false, unknown, .. } => {
+                self.usb_slow = false;
                 if unknown != self.unknown_decks && !unknown.is_empty() {
                     self.push_log(trf("Deck desconhecido (USB {}): veja docs/D6_REVISIONS.md", &[&format_ids(&unknown)]));
                 } else if unknown.is_empty() {
@@ -1179,6 +1191,7 @@ impl DeckStudio {
                 OK,
                 trf("AmpliGame D6{}", &[&(serial.as_ref().map(|s| format!(" · {s}")).unwrap_or_default())]).into(),
             ),
+            Link::Searching if self.usb_slow => (WARN, tr("O Windows está demorando para listar o USB…").into()),
             Link::Searching => (WARN, tr("Procurando o deck…").into()),
             Link::Fifine => (ERROR, tr("O fifine Control Deck está usando o deck").into()),
             Link::CoreLost => (ERROR, tr("Reiniciando o núcleo…").into()),

@@ -47,6 +47,10 @@ pub enum Event {
         /// USB product ids of decks that look like a D6 but that this version doesn't know.
         #[serde(default)]
         unknown: Vec<u16>,
+        /// Windows is taking unusually long to list USB devices (a stuck device); the search
+        /// is still going on.
+        #[serde(default)]
+        slow: bool,
     },
     Key { index: usize, down: bool },
     /// Whether the fifine Control Deck app is running (it drives the same deck at the same time).

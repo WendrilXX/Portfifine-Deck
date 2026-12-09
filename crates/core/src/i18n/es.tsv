@@ -810,3 +810,6 @@ O Discord está rodando como administrador, e o Windows não deixa um programa n
 Deck desconhecido (USB {}): veja docs/D6_REVISIONS.md	Deck desconocido (USB {}): mira docs/D6_REVISIONS.md
 Deck encontrado, mas este modelo ainda não é conhecido	Deck encontrado, pero este modelo aún no se conoce
 Um deck USB {} apareceu, mas esta versão não conhece esse modelo e por isso não o usa. Abra uma issue em github.com/WendrilXX/Portfifine-Deck com esse número (e o resultado de d6_probe) para adicionarmos.	Apareció un deck USB {}, pero esta versión no conoce ese modelo y por eso no lo usa. Abre una issue en github.com/WendrilXX/Portfifine-Deck con ese número (y la salida de d6_probe) para añadirlo.
+O Windows demorou para listar o USB: reconecte o cabo do deck	Windows tardó en listar el USB: vuelve a conectar el cable del deck
+O Windows está demorando para listar o USB…	Windows tarda en listar el USB…
+O Windows está levando muito tempo para listar os dispositivos USB, então o deck ainda não foi encontrado. Isso costuma ser um dispositivo preso: desconecte e reconecte o cabo do deck (ou reinicie o PC).	Windows tarda mucho en listar los dispositivos USB, así que aún no se encontró el deck. Suele ser un dispositivo atascado: desconecta y vuelve a conectar el cable del deck (o reinicia el PC).

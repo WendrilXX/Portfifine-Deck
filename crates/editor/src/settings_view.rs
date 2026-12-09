@@ -765,6 +765,7 @@ impl DeckStudio {
         let (dot, state) = match &self.link {
             Link::Online(_) if self.fifine_running => (WARN, tr("Conectado, mas o app da Fifine também está aberto")),
             Link::Online(_) => (OK, tr("Conectado")),
+            Link::Searching if self.usb_slow => (WARN, tr("O Windows está demorando para listar o USB…")),
             Link::Searching if !self.unknown_decks.is_empty() => (ERROR, tr("Deck encontrado, mas este modelo ainda não é conhecido")),
             Link::Searching => (WARN, tr("Procurando… confira o cabo USB")),
             Link::Fifine => (ERROR, tr("O app da Fifine está usando o deck")),
@@ -809,6 +810,12 @@ impl DeckStudio {
             hero = hero.child(row(false, tr("Qual deck usar"), tr("Vários decks conectados."), list));
         }
 
+        if self.usb_slow && matches!(self.link, Link::Searching) {
+            hero = hero.child(notice_line(
+                WARN,
+                tr("O Windows está levando muito tempo para listar os dispositivos USB, então o deck ainda não foi encontrado. Isso costuma ser um dispositivo preso: desconecte e reconecte o cabo do deck (ou reinicie o PC).").to_string(),
+            ));
+        }
         if !self.unknown_decks.is_empty() {
             hero = hero.child(notice_line(
                 ERROR,
