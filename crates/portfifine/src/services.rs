@@ -70,15 +70,15 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     let commands = {
         let (inputs, hub) = (in_tx.clone(), hub.clone());
         device::spawn(move |signal| match signal {
-            Signal::Connected { serial, devices, firmware } => {
+            Signal::Connected { serial, devices, firmware, model } => {
                 let _ = inputs.send(Input::DeviceReset);
                 if let Some(f) = &firmware {
                     winsys::log::info(format!("deck firmware {f}"));
                 }
-                hub.send(Event::Connected { serial, devices, firmware });
+                hub.send(Event::Connected { serial, devices, firmware, model: Some(model) });
             }
-            Signal::Unavailable { fifine } => {
-                hub.send(Event::Disconnected { fifine });
+            Signal::Unavailable { fifine, unknown } => {
+                hub.send(Event::Disconnected { fifine, unknown });
             }
             Signal::Key { index, down } => {
                 let _ = inputs.send(if down { Input::KeyDown(index) } else { Input::KeyUp(index) });

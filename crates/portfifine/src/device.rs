@@ -27,10 +27,13 @@ pub enum Signal {
         serial: Option<String>,
         devices: Vec<String>,
         firmware: Option<String>,
+        model: String,
     },
     /// The deck cannot be opened; `fifine` = the official app is running and holds it.
     Unavailable {
         fifine: bool,
+        /// Product ids of D6-like decks that [`deck::SPECS`] doesn't list.
+        unknown: Vec<u16>,
     },
     /// Key event at a logical (as-seen) position.
     Key {
@@ -107,7 +110,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
     let mut preferred: Option<String> = None;
     let mut connected = false;
     // What we last reported while offline, to only signal changes.
-    let mut reported: Option<bool> = None;
+    let mut reported: Option<(bool, Vec<u16>)> = None;
     let (built_tx, built) = mpsc::channel::<Built>();
     let mut generations = [0u64; KEY_COUNT as usize];
     loop {
@@ -115,11 +118,12 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
             Ok(d) => d,
             Err(e) => {
                 let fifine = winsys::process::is_running(winsys::process::FIFINE_EXE);
-                if connected || reported != Some(fifine) {
-                    winsys::log::warn(format!("deck unavailable (fifine running: {fifine}): {e:#}"));
-                    on_signal(Signal::Unavailable { fifine });
+                let unknown = deck::unrecognized();
+                if connected || reported.as_ref() != Some(&(fifine, unknown.clone())) {
+                    winsys::log::warn(format!("deck unavailable (fifine running: {fifine}, unknown ids: {unknown:04x?}): {e:#}"));
+                    on_signal(Signal::Unavailable { fifine, unknown: unknown.clone() });
                     connected = false;
-                    reported = Some(fifine);
+                    reported = Some((fifine, unknown));
                 }
                 // Offline: faces are re-sent by the engine on reconnect.
                 let deadline = Instant::now() + RETRY_EVERY;
@@ -153,6 +157,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
                 serial: deck.serial().map(Into::into),
                 devices: deck::list_serials(),
                 firmware: deck::firmware_version(deck.serial()),
+                model: deck.revision().name().to_string(),
             });
 
             let mut last_ka = Instant::now();
@@ -262,7 +267,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
                     winsys::log::warn(format!("deck session ended: {e:#}"));
                 }
                 if connected {
-                    on_signal(Signal::Unavailable { fifine: false });
+                    on_signal(Signal::Unavailable { fifine: false, unknown: Vec::new() });
                     connected = false;
                 }
                 thread::sleep(RETRY_EVERY);

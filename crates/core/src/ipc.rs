@@ -36,11 +36,17 @@ pub enum Event {
         /// Firmware version reported by the deck (e.g. `V3.D6.1.009`).
         #[serde(default)]
         firmware: Option<String>,
+        /// Hardware model in use (e.g. `AmpliGame D6 (rev. 1)`).
+        #[serde(default)]
+        model: Option<String>,
     },
     /// The deck is not available; `fifine` = the fifine Control Deck app is holding it.
     Disconnected {
         #[serde(default)]
         fifine: bool,
+        /// USB product ids of decks that look like a D6 but that this version doesn't know.
+        #[serde(default)]
+        unknown: Vec<u16>,
     },
     Key { index: usize, down: bool },
     /// Whether the fifine Control Deck app is running (it drives the same deck at the same time).

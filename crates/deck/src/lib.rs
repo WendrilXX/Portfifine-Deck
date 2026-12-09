@@ -26,56 +26,96 @@ pub const PRODUCT_ID: u16 = 0x0060;
 pub const PRODUCT_ID_REV1: u16 = 0x0007;
 pub const CONTROL_USAGE_PAGE: u16 = 0xFFA0;
 
+/// How one hardware revision of the D6 talks and draws. **Adding a revision is one row in
+/// [`SPECS`]**: everything else (finding the device, packet sizes, image size, the editor's
+/// "model" line) follows from it. See `docs/D6_REVISIONS.md` for how to measure the values.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Spec {
+    pub product_id: u16,
+    /// Shown in the editor.
+    pub name: &'static str,
+    /// Output report payload in bytes, without the leading report-id byte. Commands and JPEG
+    /// chunks both use it; read it from the device's HID report descriptor.
+    pub output_payload: usize,
+    /// Side of the square JPEG sent to each key.
+    pub image_size: u32,
+    /// Pictures move this many pixels right (the screens sit off-centre under the key caps).
+    pub screen_offset_x: i32,
+}
+
+/// PID 0007, firmware V2.D6.00.002. The 512-byte payload comes from its report descriptor. The
+/// 105 px format is the compatible one used by opendeck-ampgd6 and displayed numbered tiles on
+/// the device; it is not a measurement of the native panel. No horizontal correction is known
+/// for it (the 7 px of PID 0060 was measured on that device only).
+static D6_REV1: Spec = Spec { product_id: 0x0007, name: "AmpliGame D6 (rev. 1)", output_payload: 512, image_size: 105, screen_offset_x: 0 };
+/// PID 0060: measured on a real device (1024-byte payload, 128 px images, 7 px to the right).
+static D6_REV2: Spec =
+    Spec { product_id: 0x0060, name: "AmpliGame D6 (rev. 2)", output_payload: 1024, image_size: KEY_IMAGE_SIZE, screen_offset_x: SCREEN_OFFSET_X };
+
+/// Every revision Portfifine knows.
+pub static SPECS: [&Spec; 2] = [&D6_REV1, &D6_REV2];
+
 /// Wire and image parameters belong to the connected device, not a global override.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Revision {
-    Rev1,
-    Rev2,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Revision(&'static Spec);
+
+impl std::fmt::Debug for Revision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (USB {:04x}:{:04x})", self.0.name, VENDOR_ID, self.0.product_id)
+    }
 }
 
 impl Revision {
+    /// The revision that uses this USB product id, if Portfifine knows it.
     pub fn from_product_id(pid: u16) -> Option<Self> {
-        match pid {
-            PRODUCT_ID_REV1 => Some(Self::Rev1),
-            PRODUCT_ID => Some(Self::Rev2),
-            _ => None,
-        }
+        SPECS.iter().find(|s| s.product_id == pid).map(|s| Revision(s))
+    }
+
+    /// The original D6 (PID 0060): what the plain `encode_key_image*` helpers produce.
+    pub const LEGACY: Revision = Revision(&D6_REV2);
+
+    pub fn name(self) -> &'static str {
+        self.0.name
+    }
+
+    pub fn product_id(self) -> u16 {
+        self.0.product_id
     }
 
     pub fn output_payload(self) -> usize {
-        match self {
-            // The 0007 report descriptor declares 512 output bytes. The leading
-            // zero report ID is added by write(), not included in this payload.
-            Self::Rev1 => 512,
-            Self::Rev2 => 1024,
-        }
+        self.0.output_payload
     }
 
     pub fn image_size(self) -> u32 {
-        match self {
-            // Compatible format used by opendeck-ampgd6 for PID 0007, and verified
-            // with numbered tiles on firmware V2.D6.00.002. This is not a claim
-            // about native panel resolution; see docs/D6_REVISIONS.md.
-            Self::Rev1 => 105,
-            Self::Rev2 => KEY_IMAGE_SIZE,
-        }
+        self.0.image_size
     }
 
     fn screen_offset_x(self) -> i32 {
-        match self {
-            // The 7 px correction was measured on 0060 only. Applying it to 0007
-            // would shift artwork even though that device uses a different size.
-            Self::Rev1 => 0,
-            Self::Rev2 => SCREEN_OFFSET_X,
-        }
+        self.0.screen_offset_x
     }
 }
 
+/// The deck's control interface: Fifine/Mirabox vendor id, vendor usage page, usage 1.
+fn looks_like_deck(vendor_id: u16, usage_page: u16, usage: u16) -> bool {
+    vendor_id == VENDOR_ID && usage_page == CONTROL_USAGE_PAGE && usage == 1
+}
+
 fn is_deck(info: &hidapi::DeviceInfo) -> bool {
-    info.vendor_id() == VENDOR_ID
-        && Revision::from_product_id(info.product_id()).is_some()
-        && info.usage_page() == CONTROL_USAGE_PAGE
-        && info.usage() == 1
+    looks_like_deck(info.vendor_id(), info.usage_page(), info.usage()) && Revision::from_product_id(info.product_id()).is_some()
+}
+
+/// USB product ids of decks that look like a D6 but that [`SPECS`] doesn't list, so the editor
+/// can tell the user instead of just "not found" (and they can report the id).
+pub fn unrecognized() -> Vec<u16> {
+    let Ok(api) = HidApi::new() else { return Vec::new() };
+    let mut pids: Vec<u16> = api
+        .device_list()
+        .filter(|d| looks_like_deck(d.vendor_id(), d.usage_page(), d.usage()) && Revision::from_product_id(d.product_id()).is_none())
+        .map(|d| d.product_id())
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
 }
 
 pub const ROWS: u8 = 3;
@@ -84,8 +124,20 @@ pub const KEY_COUNT: u8 = ROWS * COLS;
 /// Canonical artwork size; encoding scales it to the connected revision.
 pub const KEY_IMAGE_SIZE: u32 = 128;
 
-/// Largest supported output payload (without the report-id byte).
-const OUT_PAYLOAD: usize = 1024;
+/// Largest output payload of any revision in [`SPECS`] (without the report-id byte).
+const OUT_PAYLOAD: usize = max_payload();
+
+const fn max_payload() -> usize {
+    let mut max = 0;
+    let mut i = 0;
+    while i < SPECS.len() {
+        if SPECS[i].output_payload > max {
+            max = SPECS[i].output_payload;
+        }
+        i += 1;
+    }
+    max
+}
 /// Input report payload size (without the report-id byte).
 const IN_PAYLOAD: usize = 512;
 const JPEG_QUALITY: u8 = 90;
@@ -198,7 +250,7 @@ pub fn encode_key_image(img: &RgbImage) -> Result<Vec<u8>> {
 /// Like [`encode_key_image`] with a JPEG quality and an extra clockwise turn (0/90/180/270)
 /// for decks mounted sideways. Animations use a lower quality to save USB bandwidth.
 pub fn encode_key_image_with(img: &RgbImage, quality: u8, turn: u16) -> Result<Vec<u8>> {
-    encode_key_image_for_revision(img, quality, turn, Revision::Rev2)
+    encode_key_image_for_revision(img, quality, turn, Revision::LEGACY)
 }
 
 /// Encodes the canonical 128 px artwork for the connected hardware revision.
@@ -460,11 +512,39 @@ mod tests {
     }
 
     #[test]
+    fn the_spec_table_is_consistent() {
+        // Unique ids, and values the driver can actually use.
+        let mut pids: Vec<u16> = SPECS.iter().map(|s| s.product_id).collect();
+        pids.sort_unstable();
+        pids.dedup();
+        assert_eq!(pids.len(), SPECS.len(), "one row per product id");
+        for s in SPECS {
+            assert!((64..=OUT_PAYLOAD).contains(&s.output_payload), "{}: payload", s.name);
+            assert!((32..=KEY_IMAGE_SIZE).contains(&s.image_size), "{}: image size", s.name);
+            assert!(s.screen_offset_x.abs() < 32, "{}: offset", s.name);
+            assert!(!s.name.is_empty());
+            // The longest command (a key image header) must fit one report.
+            assert!(commands::image_header(15, 100_000).len() <= s.output_payload, "{}: commands", s.name);
+        }
+        assert_eq!(OUT_PAYLOAD, 1024, "the largest payload sizes the report buffer");
+    }
+
+    #[test]
+    fn decks_are_told_apart_from_other_fifine_hardware() {
+        assert!(looks_like_deck(0x3142, 0xFFA0, 1));
+        assert!(!looks_like_deck(0x3142, 0x0001, 6), "the deck's keyboard interface");
+        assert!(!looks_like_deck(0x3142, 0xFF00, 0x55aa), "the microphone's vendor interface");
+        assert!(!looks_like_deck(0x046d, 0xFFA0, 1), "another vendor");
+        assert_eq!(format!("{:?}", Revision::LEGACY), "AmpliGame D6 (rev. 2) (USB 3142:0060)");
+    }
+
+    #[test]
     fn revisions_preserve_distinct_packet_sizes() {
-        assert_eq!(Revision::from_product_id(0x0007), Some(Revision::Rev1));
-        assert_eq!(Revision::from_product_id(0x0060), Some(Revision::Rev2));
+        let rev1 = Revision::from_product_id(0x0007).unwrap();
+        let rev2 = Revision::from_product_id(0x0060).unwrap();
+        assert_eq!(rev2, Revision::LEGACY);
         assert_eq!(Revision::from_product_id(0xa008), None); // Fifine microphone
-        for (revision, size) in [(Revision::Rev1, 512), (Revision::Rev2, 1024)] {
+        for (revision, size) in [(rev1, 512), (rev2, 1024)] {
             assert_eq!(revision.output_payload(), size);
             let payload = vec![0x5a; size];
             let report = output_report(revision, &payload).unwrap();
@@ -477,14 +557,15 @@ mod tests {
     #[test]
     fn both_revisions_encode_their_own_image_dimensions() {
         let img = RgbImage::from_pixel(128, 128, image::Rgb([30, 80, 120]));
-        for (revision, size) in [(Revision::Rev1, 105), (Revision::Rev2, 128)] {
+        let rev1 = Revision::from_product_id(0x0007).unwrap();
+        for (revision, size) in [(rev1, 105), (Revision::LEGACY, 128)] {
             let jpeg = encode_key_image_for_revision(&img, 90, 0, revision).unwrap();
             let decoded = image::load_from_memory(&jpeg).unwrap();
             assert_eq!((decoded.width(), decoded.height()), (size, size));
         }
         assert_eq!(
             encode_key_image(&img).unwrap(),
-            encode_key_image_for_revision(&img, 90, 0, Revision::Rev2).unwrap()
+            encode_key_image_for_revision(&img, 90, 0, Revision::LEGACY).unwrap()
         );
     }
 

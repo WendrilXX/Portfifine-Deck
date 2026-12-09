@@ -54,6 +54,19 @@ preserved, and unit tests cover both revisions' report boundaries and JPEG dimen
 Rotation settings, animated GIFs, unplug/replug, multiple decks, plugins and application
 integrations have not been retested on 0007.
 
+## Adding a new revision
+
+Revisions live in one table, `SPECS` in `crates/deck/src/lib.rs`. A new D6 variant is one row:
+USB product id, a name for the editor, the output payload (read it from the HID report
+descriptor with `d6_probe`), the image size and the horizontal correction. Device discovery,
+packet sizes, image encoding and the model line in the editor all follow from that row, and a
+unit test checks the table for duplicate ids and values the driver cannot use.
+
+A deck with Fifine's vendor id and the control interface (usage page `FFA0`, usage 1) whose
+product id is **not** in the table is not used, but it is no longer reported as "searching": the
+editor's Deck page says a deck with that id was found and asks for an issue with the id and the
+`d6_probe` output.
+
 ## Reproduce the checks
 
 Close the core, the vendor app and any other deck controller before running a probe.

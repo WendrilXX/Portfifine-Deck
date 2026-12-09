@@ -765,6 +765,7 @@ impl DeckStudio {
         let (dot, state) = match &self.link {
             Link::Online(_) if self.fifine_running => (WARN, tr("Conectado, mas o app da Fifine também está aberto")),
             Link::Online(_) => (OK, tr("Conectado")),
+            Link::Searching if !self.unknown_decks.is_empty() => (ERROR, tr("Deck encontrado, mas este modelo ainda não é conhecido")),
             Link::Searching => (WARN, tr("Procurando… confira o cabo USB")),
             Link::Fifine => (ERROR, tr("O app da Fifine está usando o deck")),
             Link::CoreLost => (ERROR, tr("Reiniciando o núcleo…")),
@@ -792,7 +793,7 @@ impl DeckStudio {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child(div().text_base().font_weight(gpui::FontWeight::BOLD).child("fifine AmpliGame D6"))
+                        .child(div().text_base().font_weight(gpui::FontWeight::BOLD).child(self.model.clone().unwrap_or_else(|| "fifine AmpliGame D6".into())))
                         .child(div().flex().child(pill(dot, state)))
                         .child(div().flex().gap_8().child(fact(tr("Número de série"), serial.clone())).child(fact("Firmware", self.firmware.clone().unwrap_or_else(|| "—".into())))),
                 )
@@ -806,6 +807,13 @@ impl DeckStudio {
                 list = list.child(chip(("dev", n), s.clone(), active).on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetDevice(Some(s.clone()))))));
             }
             hero = hero.child(row(false, tr("Qual deck usar"), tr("Vários decks conectados."), list));
+        }
+
+        if !self.unknown_decks.is_empty() {
+            hero = hero.child(notice_line(
+                ERROR,
+                trf("Um deck USB {} apareceu, mas esta versão não conhece esse modelo e por isso não o usa. Abra uma issue em github.com/WendrilXX/Portfifine-Deck com esse número (e o resultado de d6_probe) para adicionarmos.", &[&crate::studio::format_ids(&self.unknown_decks)]),
+            ));
         }
 
         // Brightness: ten clickable steps with − / +.

@@ -806,3 +806,7 @@ Capa da música	Album art
 O Discord está como administrador: feche e abra normalmente	Discord is running as administrator: close it and open it normally
 Como administrador	Running as admin
 O Discord está rodando como administrador, e o Windows não deixa um programa normal falar com ele. Feche o Discord pela bandeja (botão direito → Sair) e abra de novo normalmente, sem "Executar como administrador".	Discord is running as administrator, and Windows will not let a normal program talk to it. Quit Discord from the tray (right-click → Quit) and open it again normally, without "Run as administrator".
+
+Deck desconhecido (USB {}): veja docs/D6_REVISIONS.md	Unknown deck (USB {}): see docs/D6_REVISIONS.md
+Deck encontrado, mas este modelo ainda não é conhecido	Deck found, but this model is not known yet
+Um deck USB {} apareceu, mas esta versão não conhece esse modelo e por isso não o usa. Abra uma issue em github.com/WendrilXX/Portfifine-Deck com esse número (e o resultado de d6_probe) para adicionarmos.	A USB deck {} showed up, but this version does not know that model, so it is not used. Open an issue at github.com/WendrilXX/Portfifine-Deck with that number (and the d6_probe output) so we can add it.

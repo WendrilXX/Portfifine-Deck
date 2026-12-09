@@ -51,6 +51,11 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// `3142:0009, 3142:0011` for the ids of unknown decks (3142 is the Fifine/Mirabox vendor id).
+pub(crate) fn format_ids(pids: &[u16]) -> String {
+    pids.iter().map(|p| format!("3142:{p:04x}")).collect::<Vec<_>>().join(", ")
+}
+
 #[derive(Clone)]
 enum Link {
     Searching,
@@ -173,6 +178,10 @@ pub struct DeckStudio {
     devices: Vec<String>,
     /// Firmware version of the deck in use.
     firmware: Option<String>,
+    /// Hardware model of the deck in use.
+    model: Option<String>,
+    /// USB product ids of D6-like decks this version doesn't know (shown instead of "searching").
+    unknown_decks: Vec<u16>,
     /// Installed plugins (from the core) and the port their settings pages connect to.
     plugins: Vec<deckcore::PluginInfo>,
     plugin_port: u16,
@@ -301,6 +310,8 @@ impl DeckStudio {
             obs: Default::default(),
             devices: Vec::new(),
             firmware: None,
+            model: None,
+            unknown_decks: Vec::new(),
             plugins: Vec::new(),
             plugin_port: 0,
             inspector: None,
@@ -498,20 +509,27 @@ impl DeckStudio {
                     self.select(sel, cx);
                 }
             }
-            Event::Connected { serial, devices, firmware } => {
+            Event::Connected { serial, devices, firmware, model } => {
                 self.firmware = firmware;
+                self.model = model;
+                self.unknown_decks.clear();
                 self.push_log(tr("Deck conectado"));
                 self.link = Link::Online(serial);
                 self.devices = devices;
             }
-            Event::Disconnected { fifine: true } => {
+            Event::Disconnected { fifine: true, .. } => {
                 if !matches!(self.link, Link::Fifine) {
                     self.push_log(tr("O fifine Control Deck está usando o deck"));
                 }
                 self.link = Link::Fifine;
             }
-            Event::Disconnected { fifine: false } => {
-                self.push_log(tr("Deck desconectado"));
+            Event::Disconnected { fifine: false, unknown } => {
+                if unknown != self.unknown_decks && !unknown.is_empty() {
+                    self.push_log(trf("Deck desconhecido (USB {}): veja docs/D6_REVISIONS.md", &[&format_ids(&unknown)]));
+                } else if unknown.is_empty() {
+                    self.push_log(tr("Deck desconectado"));
+                }
+                self.unknown_decks = unknown;
                 self.link = Link::Searching;
             }
             Event::Key { index, down } => {
