@@ -232,6 +232,9 @@ pub struct Library {
     pub version: u32,
     #[serde(default = "default_brightness")]
     pub brightness: u8,
+    /// Follow the Windows accent on supported side RGB strips. Opt-in for existing libraries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sync_rgb_with_windows: bool,
     /// Turn the screens off after this many minutes without use (0 = never).
     #[serde(default)]
     pub sleep_minutes: u32,
@@ -264,6 +267,7 @@ impl Default for Library {
         Self {
             version: LIBRARY_VERSION,
             brightness: default_brightness(),
+            sync_rgb_with_windows: false,
             sleep_minutes: 0,
             obs: Default::default(),
             rotation: 0,
@@ -402,6 +406,16 @@ fn migrate_v1(old: V1Profile) -> Library {
 mod tests {
     use super::*;
     use crate::action::{MediaKey, SpotifyCommand};
+
+    #[test]
+    fn rgb_sync_is_opt_in_for_existing_libraries_and_round_trips() {
+        let mut library = Library::default();
+        let old_json = library.to_json();
+        assert!(!old_json.contains("sync_rgb_with_windows"));
+        assert!(!Library::from_json(&old_json).unwrap().sync_rgb_with_windows);
+        library.sync_rgb_with_windows = true;
+        assert!(Library::from_json(&library.to_json()).unwrap().sync_rgb_with_windows);
+    }
 
     #[test]
     fn migrates_v1_profile() {

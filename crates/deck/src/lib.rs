@@ -6,7 +6,7 @@
 //! * the control channel is the HID interface with usage page `0xFFA0`;
 //! * output payloads are 512 bytes on PID 0007, 1024 on PID 0060; input is 512 bytes;
 //! * Windows output reports include an additional zero report-id byte;
-//! * commands start with `CRT\0\0`; JPEGs are rotated 180 degrees;
+//! * LCD commands start with `CRT\0\0`; side RGB uses `CRT` without NULs; JPEGs are rotated 180 degrees;
 //! * PID 0007 uses the compatible 105 px format; PID 0060 retains its measured 128 px format;
 //! * input reports look like `ACK\0\0OK\0\0 <key> <state>` with state 1 = pressed, 0 = released;
 //! * the two directions number the keys differently (both left to right):
@@ -37,6 +37,8 @@ pub struct Spec {
     /// Output report payload in bytes, without the leading report-id byte. Commands and JPEG
     /// chunks both use it; read it from the device's HID report descriptor.
     pub output_payload: usize,
+    /// Native side RGB packet verified on this revision (requires rear-button PC mode).
+    pub side_rgb: bool,
     /// Side of the square JPEG sent to each key.
     pub image_size: u32,
     /// Pictures move this many pixels right (the screens sit off-centre under the key caps).
@@ -47,10 +49,17 @@ pub struct Spec {
 /// 105 px format is the compatible one used by opendeck-ampgd6 and displayed numbered tiles on
 /// the device; it is not a measurement of the native panel. No horizontal correction is known
 /// for it (the 7 px of PID 0060 was measured on that device only).
-static D6_REV1: Spec = Spec { product_id: 0x0007, name: "AmpliGame D6 (rev. 1)", output_payload: 512, image_size: 105, screen_offset_x: 0 };
+static D6_REV1: Spec =
+    Spec { product_id: 0x0007, name: "AmpliGame D6 (rev. 1)", output_payload: 512, side_rgb: true, image_size: 105, screen_offset_x: 0 };
 /// PID 0060: measured on a real device (1024-byte payload, 128 px images, 7 px to the right).
-static D6_REV2: Spec =
-    Spec { product_id: 0x0060, name: "AmpliGame D6 (rev. 2)", output_payload: 1024, image_size: KEY_IMAGE_SIZE, screen_offset_x: SCREEN_OFFSET_X };
+static D6_REV2: Spec = Spec {
+    product_id: 0x0060,
+    name: "AmpliGame D6 (rev. 2)",
+    output_payload: 1024,
+    side_rgb: false,
+    image_size: KEY_IMAGE_SIZE,
+    screen_offset_x: SCREEN_OFFSET_X,
+};
 
 /// Every revision Portfifine knows.
 pub static SPECS: [&Spec; 2] = [&D6_REV1, &D6_REV2];
@@ -84,6 +93,10 @@ impl Revision {
 
     pub fn output_payload(self) -> usize {
         self.0.output_payload
+    }
+
+    pub fn supports_side_rgb(self) -> bool {
+        self.0.side_rgb
     }
 
     pub fn image_size(self) -> u32 {
@@ -213,6 +226,15 @@ fn crt(cmd: &[u8]) -> Vec<u8> {
 
 pub mod commands {
     use super::crt;
+
+    /// Native lampControlD6 framing: no NUL bytes after CRT.
+    pub fn side_rgb(color: [u8; 3]) -> Vec<u8> {
+        let mut payload = b"CRT\x41\x64\x12".to_vec();
+        for _ in 0..18 {
+            payload.extend_from_slice(&color);
+        }
+        payload
+    }
 
     pub fn wake() -> Vec<u8> {
         crt(b"DIS")
@@ -396,6 +418,14 @@ impl Deck {
         self.write(&commands::brightness(percent))
     }
 
+    /// Sets a persistent side RGB colour. Enter PC mode with two short rear-button presses.
+    pub fn set_side_rgb(&self, color: [u8; 3]) -> Result<()> {
+        if !self.revision.supports_side_rgb() {
+            bail!("native side RGB has not been verified for {:?}", self.revision);
+        }
+        self.write(&commands::side_rgb(color))
+    }
+
     pub fn keep_alive(&self) -> Result<()> {
         self.write(&commands::keep_alive())
     }
@@ -446,6 +476,23 @@ fn output_report(revision: Revision, payload: &[u8]) -> Result<[u8; OUT_PAYLOAD 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_rgb_has_native_framing_and_a_verified_revision_gate() {
+        let rev1 = Revision::from_product_id(PRODUCT_ID_REV1).unwrap();
+        assert!(rev1.supports_side_rgb());
+        assert!(!Revision::LEGACY.supports_side_rgb());
+        let color = [20, 40, 80];
+        let payload = commands::side_rgb(color);
+        assert_eq!(payload.len(), 60);
+        assert_eq!(&payload[..6], b"CRT\x41\x64\x12");
+        assert!(payload[6..].chunks_exact(3).all(|c| c == color));
+        let report = output_report(rev1, &payload).unwrap();
+        assert_eq!(rev1.output_payload() + 1, 513);
+        assert_eq!(report[0], 0);
+        assert_eq!(&report[1..61], payload);
+        assert!(report[61..513].iter().all(|&b| b == 0));
+    }
 
     #[test]
     fn pictures_shift_right_without_a_dark_seam() {

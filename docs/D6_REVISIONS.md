@@ -58,7 +58,9 @@ integrations have not been retested on 0007.
 
 Revisions live in one table, `SPECS` in `crates/deck/src/lib.rs`. A new D6 variant is one row:
 USB product id, a name for the editor, the output payload (read it from the HID report
-descriptor with `d6_probe`), the image size and the horizontal correction. Device discovery,
+descriptor with `d6_probe`), the image size, the horizontal correction and whether native side
+RGB control has been verified. Leave `side_rgb` false until its packet is tested on the hardware.
+Device discovery,
 packet sizes, image encoding and the model line in the editor all follow from that row, and a
 unit test checks the table for duplicate ids and values the driver cannot use.
 

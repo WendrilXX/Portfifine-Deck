@@ -106,6 +106,9 @@ single instance.
 
 The library also holds the app-wide settings: language, brightness, sleep after inactivity,
 rotation, chosen deck, OBS connection and the disabled plugins.
+The optional `sync_rgb_with_windows` setting follows the Windows accent on verified side RGB
+hardware. Missing settings default to off. The engine forwards changes to the owning device
+thread; [the RGB module](RGB.md) owns the Windows subscription and bounded colour reapplication.
 * It is saved atomically to `%APPDATA%\Portfifine\library.json`.
 * The older `profile.json` is migrated automatically.
 * Discord's credentials are **not** in the library: they live encrypted in `discord.dat` (see

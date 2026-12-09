@@ -813,3 +813,10 @@ Um deck USB {} apareceu, mas esta versão não conhece esse modelo e por isso n�
 O Windows demorou para listar o USB: reconecte o cabo do deck	Windows was slow to list USB devices: reconnect the deck cable
 O Windows está demorando para listar o USB…	Windows is slow to list USB devices…
 O Windows está levando muito tempo para listar os dispositivos USB, então o deck ainda não foi encontrado. Isso costuma ser um dispositivo preso: desconecte e reconecte o cabo do deck (ou reinicie o PC).	Windows is taking a long time to list USB devices, so the deck has not been found yet. This is usually a stuck device: unplug and replug the deck cable (or restart the PC).
+
+# Windows accent on side RGB
+Iluminação RGB	RGB lighting
+Sincronizar RGB com o Windows	Sync RGB with Windows
+A fita acompanha a cor de destaque do Windows.	The strip follows the Windows accent colour.
+AmpliGame D6 (rev. 1): pressione duas vezes o botão RGB traseiro para permitir o controle pelo PC.	AmpliGame D6 (rev. 1): double-press the rear RGB button to allow PC lighting control.
+Ao desativar, a fita mantém a última cor. Use o botão RGB para voltar aos efeitos do aparelho.	When disabled, the strip keeps its last colour. Use the RGB button to return to the device effects.
