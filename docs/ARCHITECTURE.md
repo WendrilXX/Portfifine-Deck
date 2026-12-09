@@ -1,9 +1,10 @@
 # Portfifine architecture
 
 The reference design is the Elgato Stream Deck (SDK v3). The target is the **fifine AmpliGame D6**
-(USB 3142:0060):
+(USB 3142:0007 and 3142:0060):
 * 15 LCD keys in a 3×5 grid;
-* 128×128 images, measured on the device;
+* 128×128 canonical artwork, encoded as 105×105 on 0007 and 128×128 on 0060
+  ([revision parameters and verification](D6_REVISIONS.md));
 * no dials or touch strip;
 * separate **press** and **release** events.
 
@@ -37,9 +38,9 @@ The layout matches the Stream Deck MK.2 (DeviceType 0, 3×5), so Elgato profiles
 
 * **`deck`**: HID driver, with the protocol mapped on the hardware.
   * Reads the firmware version through a HID input report.
-  * Moves every picture 7 px to the right (`SCREEN_OFFSET_X`), because the D6's screens sit a
+  * On PID 0060, moves every picture 7 px to the right (`SCREEN_OFFSET_X`), because its screens sit a
     little to the left under the key caps. This happens after the rotation, so it stays right with
-    the deck on its side.
+    the deck on its side. PID 0007 uses no horizontal correction.
 * **`core` (`deckcore`)**:
   * the data model, `Engine`, shortcut parser and IPC protocol;
   * the translation tables (`i18n`);

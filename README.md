@@ -12,6 +12,9 @@ A lightweight, open-source alternative to **fifine Control Deck** for the **fifi
 It uses a fraction of the official app's memory and disk. It is written in Rust and runs on
 Windows 10/11.
 
+Both USB revisions, `3142:0007` and `3142:0060`, are supported. See the
+[hardware notes](docs/D6_REVISIONS.md) for the differences and verification scope.
+
 > Portfifine is an independent project. It is not made by, affiliated with or endorsed by Fifine
 > or Mirabox.
 

@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use deck::{encode_key_image, Deck, KeyPos, KEY_COUNT, KEY_IMAGE_SIZE};
+use deck::{encode_key_image_for_revision, Deck, KeyPos, KEY_COUNT, KEY_IMAGE_SIZE};
 use image::{Rgb, RgbImage};
 
 fn flat(i: u32) -> RgbImage {
@@ -34,15 +34,20 @@ fn run(deck: &Deck, frames: &[Vec<u8>], keys: &[KeyPos], label: &str) -> anyhow:
     }
     let rate = n as f64 / start.elapsed().as_secs_f64();
     let avg = frames.iter().map(Vec::len).sum::<usize>() / frames.len();
-    println!("{label:<34} {rate:6.1} atualizações/s  (JPEG médio {:.1} KB, {:.0} KB/s)", avg as f64 / 1024.0, rate * keys.len() as f64 * avg as f64 / 1024.0);
+    println!(
+        "{label:<34} {rate:6.1} atualizações/s  (JPEG médio {:.1} KB, {:.0} KB/s)",
+        avg as f64 / 1024.0,
+        rate * keys.len() as f64 * avg as f64 / 1024.0
+    );
     Ok(rate)
 }
 
 fn main() -> anyhow::Result<()> {
     let deck = Deck::open()?;
     deck.init(60)?;
-    let flat_frames: Vec<_> = (0..8).map(|i| encode_key_image(&flat(i)).unwrap()).collect();
-    let noisy_frames: Vec<_> = (0..8).map(|i| encode_key_image(&noisy(i + 1)).unwrap()).collect();
+    let encode = |img: &RgbImage| encode_key_image_for_revision(img, 90, 0, deck.revision()).unwrap();
+    let flat_frames: Vec<_> = (0..8).map(|i| encode(&flat(i))).collect();
+    let noisy_frames: Vec<_> = (0..8).map(|i| encode(&noisy(i + 1))).collect();
     let one = [KeyPos::from_index(7)];
     let all: Vec<KeyPos> = (0..KEY_COUNT as usize).map(KeyPos::from_index).collect();
     run(&deck, &flat_frames, &one, "1 tecla, imagem lisa")?;

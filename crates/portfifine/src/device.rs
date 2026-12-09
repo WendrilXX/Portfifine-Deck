@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use deck::{encode_key_image_with, Deck, DeckEvent, KeyPos, KEY_COUNT};
+use deck::{encode_key_image_for_revision, Deck, DeckEvent, KeyPos, Revision, KEY_COUNT};
 use deckcore::{layout, KeyFace};
 
 use crate::keyart;
@@ -23,11 +23,20 @@ pub enum Command {
 }
 
 pub enum Signal {
-    Connected { serial: Option<String>, devices: Vec<String>, firmware: Option<String> },
+    Connected {
+        serial: Option<String>,
+        devices: Vec<String>,
+        firmware: Option<String>,
+    },
     /// The deck cannot be opened; `fifine` = the official app is running and holds it.
-    Unavailable { fifine: bool },
+    Unavailable {
+        fifine: bool,
+    },
     /// Key event at a logical (as-seen) position.
-    Key { index: usize, down: bool },
+    Key {
+        index: usize,
+        down: bool,
+    },
 }
 
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(10);
@@ -88,10 +97,7 @@ struct Built {
 /// without passing through the UI.
 pub fn spawn(on_signal: impl Fn(Signal) + Send + 'static) -> Sender<Command> {
     let (tx, rx) = mpsc::channel();
-    thread::Builder::new()
-        .name("deck".into())
-        .spawn(move || run(rx, on_signal))
-        .expect("spawning deck thread");
+    thread::Builder::new().name("deck".into()).spawn(move || run(rx, on_signal)).expect("spawning deck thread");
     tx
 }
 
@@ -137,7 +143,12 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
             deck.init(brightness)?;
             connected = true;
             reported = None;
-            winsys::log::info(format!("deck connected (serial {:?})", deck.serial()));
+            winsys::log::info(format!(
+                "deck connected ({:?}, {} byte output, serial {:?})",
+                deck.revision(),
+                deck.revision().output_payload(),
+                deck.serial()
+            ));
             on_signal(Signal::Connected {
                 serial: deck.serial().map(Into::into),
                 devices: deck::list_serials(),
@@ -189,18 +200,27 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal)) {
                     let physical = layout::to_physical(rotation, *k);
                     generations[physical] += 1;
                     animations[physical] = None;
-                    let jpeg = encode_key_image_with(&keyart::render(face), STILL_QUALITY, turn)?;
+                    let jpeg =
+                        encode_key_image_for_revision(&keyart::render(face), STILL_QUALITY, turn, deck.revision())?;
                     deck.set_key_jpeg(KeyPos::from_index(physical), &jpeg)?;
                     dirty = true;
                     if is_animated(face) {
-                        spawn_builder(face.clone(), physical, generations[physical], turn, built_tx.clone());
+                        spawn_builder(
+                            face.clone(),
+                            physical,
+                            generations[physical],
+                            turn,
+                            deck.revision(),
+                            built_tx.clone(),
+                        );
                     }
                 }
 
                 // Animations that finished building.
                 while let Ok(b) = built.try_recv() {
                     if b.generation == generations[b.physical] && !b.frames.is_empty() {
-                        animations[b.physical] = Some(Animation { frames: b.frames, index: 0, next_at: Instant::now() });
+                        animations[b.physical] =
+                            Some(Animation { frames: b.frames, index: 0, next_at: Instant::now() });
                     }
                 }
 
@@ -261,12 +281,14 @@ fn is_animated(face: &KeyFace) -> bool {
 }
 
 /// Renders and encodes every frame of an animated face on a short-lived thread.
-fn spawn_builder(face: KeyFace, physical: usize, generation: u64, turn: u16, tx: Sender<Built>) {
+fn spawn_builder(face: KeyFace, physical: usize, generation: u64, turn: u16, revision: Revision, tx: Sender<Built>) {
     let _ = thread::Builder::new().name("anim-build".into()).spawn(move || {
         let Some(frames) = keyart::render_animation(&face) else { return };
         let frames = frames
             .iter()
-            .filter_map(|(img, d)| encode_key_image_with(img, ANIMATION_QUALITY, turn).ok().map(|j| (j, *d)))
+            .filter_map(|(img, d)| {
+                encode_key_image_for_revision(img, ANIMATION_QUALITY, turn, revision).ok().map(|j| (j, *d))
+            })
             .collect();
         let _ = tx.send(Built { physical, generation, frames });
     });

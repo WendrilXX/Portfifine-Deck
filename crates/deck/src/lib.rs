@@ -1,11 +1,13 @@
-//! Driver for the Fifine Control Deck (VID 0x3142, PID 0x0060).
+//! Driver for both Fifine D6 revisions (3142:0007 and 3142:0060).
 //!
 //! The hardware is a Mirabox/HotSpotek "Stream Dock" with 15 LCD keys (3 rows x 5 columns).
-//! Everything here was confirmed against a real device:
+//! The revisions share the following framing and key layout:
 //!
 //! * the control channel is the HID interface with usage page `0xFFA0`;
-//! * output reports are 1024 bytes and input reports 512 bytes (plus the report-id byte);
-//! * commands start with `CRT\0\0`; key images are 128x128 JPEGs rotated 180 degrees (measured on the D6);
+//! * output payloads are 512 bytes on PID 0007, 1024 on PID 0060; input is 512 bytes;
+//! * Windows output reports include an additional zero report-id byte;
+//! * commands start with `CRT\0\0`; JPEGs are rotated 180 degrees;
+//! * PID 0007 uses the compatible 105 px format; PID 0060 retains its measured 128 px format;
 //! * input reports look like `ACK\0\0OK\0\0 <key> <state>` with state 1 = pressed, 0 = released;
 //! * the two directions number the keys differently (both left to right):
 //!   image ids 1..=15 start at the **bottom** row, input ids 1..=15 start at the **top** row.
@@ -21,15 +23,68 @@ use image::{codecs::jpeg::JpegEncoder, imageops, RgbImage};
 
 pub const VENDOR_ID: u16 = 0x3142;
 pub const PRODUCT_ID: u16 = 0x0060;
+pub const PRODUCT_ID_REV1: u16 = 0x0007;
 pub const CONTROL_USAGE_PAGE: u16 = 0xFFA0;
+
+/// Wire and image parameters belong to the connected device, not a global override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Revision {
+    Rev1,
+    Rev2,
+}
+
+impl Revision {
+    pub fn from_product_id(pid: u16) -> Option<Self> {
+        match pid {
+            PRODUCT_ID_REV1 => Some(Self::Rev1),
+            PRODUCT_ID => Some(Self::Rev2),
+            _ => None,
+        }
+    }
+
+    pub fn output_payload(self) -> usize {
+        match self {
+            // The 0007 report descriptor declares 512 output bytes. The leading
+            // zero report ID is added by write(), not included in this payload.
+            Self::Rev1 => 512,
+            Self::Rev2 => 1024,
+        }
+    }
+
+    pub fn image_size(self) -> u32 {
+        match self {
+            // Compatible format used by opendeck-ampgd6 for PID 0007, and verified
+            // with numbered tiles on firmware V2.D6.00.002. This is not a claim
+            // about native panel resolution; see docs/D6_REVISIONS.md.
+            Self::Rev1 => 105,
+            Self::Rev2 => KEY_IMAGE_SIZE,
+        }
+    }
+
+    fn screen_offset_x(self) -> i32 {
+        match self {
+            // The 7 px correction was measured on 0060 only. Applying it to 0007
+            // would shift artwork even though that device uses a different size.
+            Self::Rev1 => 0,
+            Self::Rev2 => SCREEN_OFFSET_X,
+        }
+    }
+}
+
+fn is_deck(info: &hidapi::DeviceInfo) -> bool {
+    info.vendor_id() == VENDOR_ID
+        && Revision::from_product_id(info.product_id()).is_some()
+        && info.usage_page() == CONTROL_USAGE_PAGE
+        && info.usage() == 1
+}
 
 pub const ROWS: u8 = 3;
 pub const COLS: u8 = 5;
 pub const KEY_COUNT: u8 = ROWS * COLS;
-/// Side of the square key image in pixels.
+/// Canonical artwork size; encoding scales it to the connected revision.
 pub const KEY_IMAGE_SIZE: u32 = 128;
 
-/// Output report payload size (without the report-id byte).
+/// Largest supported output payload (without the report-id byte).
 const OUT_PAYLOAD: usize = 1024;
 /// Input report payload size (without the report-id byte).
 const IN_PAYLOAD: usize = 512;
@@ -143,6 +198,11 @@ pub fn encode_key_image(img: &RgbImage) -> Result<Vec<u8>> {
 /// Like [`encode_key_image`] with a JPEG quality and an extra clockwise turn (0/90/180/270)
 /// for decks mounted sideways. Animations use a lower quality to save USB bandwidth.
 pub fn encode_key_image_with(img: &RgbImage, quality: u8, turn: u16) -> Result<Vec<u8>> {
+    encode_key_image_for_revision(img, quality, turn, Revision::Rev2)
+}
+
+/// Encodes the canonical 128 px artwork for the connected hardware revision.
+pub fn encode_key_image_for_revision(img: &RgbImage, quality: u8, turn: u16, revision: Revision) -> Result<Vec<u8>> {
     let turned = match turn % 360 {
         90 => imageops::rotate90(img),
         180 => imageops::rotate180(img),
@@ -150,17 +210,16 @@ pub fn encode_key_image_with(img: &RgbImage, quality: u8, turn: u16) -> Result<V
         _ => img.clone(),
     };
     let img = &turned;
-    let sized = if img.dimensions() == (KEY_IMAGE_SIZE, KEY_IMAGE_SIZE) {
+    let size = revision.image_size();
+    let sized = if img.dimensions() == (size, size) {
         img.clone()
     } else {
-        imageops::resize(img, KEY_IMAGE_SIZE, KEY_IMAGE_SIZE, imageops::FilterType::Lanczos3)
+        imageops::resize(img, size, size, imageops::FilterType::Lanczos3)
     };
-    let sized = shift_right(&sized, SCREEN_OFFSET_X);
+    let sized = shift_right(&sized, revision.screen_offset_x());
     let rotated = imageops::rotate180(&sized);
     let mut out = Vec::with_capacity(8 * 1024);
-    JpegEncoder::new_with_quality(&mut out, quality)
-        .encode_image(&rotated)
-        .context("encoding key image")?;
+    JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rotated).context("encoding key image")?;
     Ok(out)
 }
 
@@ -182,6 +241,7 @@ fn shift_right(img: &RgbImage, dx: i32) -> RgbImage {
 pub struct Deck {
     dev: HidDevice,
     serial: Option<String>,
+    revision: Revision,
 }
 
 /// Serial numbers of every connected deck.
@@ -194,12 +254,7 @@ pub fn firmware_version(serial: Option<&str>) -> Option<String> {
     use windows_sys::Win32::Storage::FileSystem::{CreateFileA, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
 
     let api = HidApi::new().ok()?;
-    let info = api.device_list().find(|d| {
-        d.vendor_id() == VENDOR_ID
-            && d.product_id() == PRODUCT_ID
-            && d.usage_page() == CONTROL_USAGE_PAGE
-            && serial.is_none_or(|s| d.serial_number() == Some(s))
-    })?;
+    let info = api.device_list().find(|d| is_deck(d) && serial.is_none_or(|s| d.serial_number() == Some(s)))?;
     let mut buf = vec![0u8; 513];
     let ok = unsafe {
         let h = CreateFileA(
@@ -235,11 +290,8 @@ fn parse_version(buf: &[u8]) -> Option<String> {
 
 pub fn list_serials() -> Vec<String> {
     let Ok(api) = HidApi::new() else { return Vec::new() };
-    let mut serials: Vec<String> = api
-        .device_list()
-        .filter(|d| d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID && d.usage_page() == CONTROL_USAGE_PAGE)
-        .map(|d| d.serial_number().unwrap_or("").to_string())
-        .collect();
+    let mut serials: Vec<String> =
+        api.device_list().filter(|d| is_deck(d)).map(|d| d.serial_number().unwrap_or("").to_string()).collect();
     serials.dedup();
     serials
 }
@@ -253,31 +305,30 @@ impl Deck {
     /// Opens the deck with this serial number if it is connected, otherwise the first one.
     pub fn open_preferred(serial: Option<&str>) -> Result<Self> {
         let api = HidApi::new().context("initialising hidapi")?;
-        let is_deck = |d: &&hidapi::DeviceInfo| {
-            d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID && d.usage_page() == CONTROL_USAGE_PAGE
-        };
+        let matches = |d: &&hidapi::DeviceInfo| is_deck(d);
         let info = serial
-            .and_then(|s| api.device_list().filter(is_deck).find(|d| d.serial_number() == Some(s)))
-            .or_else(|| api.device_list().find(is_deck))
-            .ok_or_else(|| anyhow!("Fifine Control Deck not found (USB 3142:0060)"))?;
+            .and_then(|s| api.device_list().filter(matches).find(|d| d.serial_number() == Some(s)))
+            .or_else(|| api.device_list().find(matches))
+            .ok_or_else(|| anyhow!("Fifine Control Deck not found (USB 3142:0007 or 3142:0060)"))?;
+        let revision = Revision::from_product_id(info.product_id()).expect("matched D6 revision");
         let serial = info.serial_number().map(str::to_owned);
-        let dev = info.open_device(&api).context(
-            "could not open the deck; close the fifine Control Deck app if it is running",
-        )?;
-        Ok(Self { dev, serial })
+        let dev = info
+            .open_device(&api)
+            .context("could not open the deck; close the fifine Control Deck app if it is running")?;
+        Ok(Self { dev, serial, revision })
     }
 
     pub fn serial(&self) -> Option<&str> {
         self.serial.as_deref()
     }
 
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
     fn write(&self, payload: &[u8]) -> Result<()> {
-        if payload.len() > OUT_PAYLOAD {
-            bail!("payload of {} bytes exceeds the report size", payload.len());
-        }
-        let mut report = [0u8; OUT_PAYLOAD + 1]; // byte 0 = report id
-        report[1..=payload.len()].copy_from_slice(payload);
-        self.dev.write(&report).context("writing to the deck")?;
+        let report = output_report(self.revision, payload)?;
+        self.dev.write(&report[..self.revision.output_payload() + 1]).context("writing to the deck")?;
         Ok(())
     }
 
@@ -300,14 +351,14 @@ impl Deck {
     /// Sends an already encoded JPEG (see [`encode_key_image`]). Call [`Deck::flush`] after a batch.
     pub fn set_key_jpeg(&self, pos: KeyPos, jpeg: &[u8]) -> Result<()> {
         self.write(&commands::image_header(pos.image_id(), jpeg.len()))?;
-        for chunk in jpeg.chunks(OUT_PAYLOAD) {
+        for chunk in jpeg.chunks(self.revision.output_payload()) {
             self.write(chunk)?;
         }
         Ok(())
     }
 
     pub fn set_key_image(&self, pos: KeyPos, img: &RgbImage) -> Result<()> {
-        self.set_key_jpeg(pos, &encode_key_image(img)?)
+        self.set_key_jpeg(pos, &encode_key_image_for_revision(img, JPEG_QUALITY, 0, self.revision)?)
     }
 
     pub fn clear_key(&self, pos: KeyPos) -> Result<()> {
@@ -321,10 +372,7 @@ impl Deck {
     /// Waits up to `timeout` for a key event. Unknown reports are skipped.
     pub fn read_event(&self, timeout: Duration) -> Result<Option<DeckEvent>> {
         let mut buf = [0u8; IN_PAYLOAD + 1];
-        let n = self
-            .dev
-            .read_timeout(&mut buf, timeout.as_millis() as i32)
-            .context("reading from the deck")?;
+        let n = self.dev.read_timeout(&mut buf, timeout.as_millis() as i32).context("reading from the deck")?;
         if n == 0 {
             return Ok(None);
         }
@@ -332,6 +380,15 @@ impl Deck {
         let data = if buf[0] == 0 { &buf[1..n] } else { &buf[..n] };
         Ok(parse_input(data))
     }
+}
+
+fn output_report(revision: Revision, payload: &[u8]) -> Result<[u8; OUT_PAYLOAD + 1]> {
+    if payload.len() > revision.output_payload() {
+        bail!("payload of {} bytes exceeds the {:?} report size", payload.len(), revision);
+    }
+    let mut report = [0; OUT_PAYLOAD + 1];
+    report[1..1 + payload.len()].copy_from_slice(payload);
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -356,8 +413,6 @@ mod tests {
         assert_eq!(super::parse_version(&report).as_deref(), Some("V3.D6.1.009"));
         assert_eq!(super::parse_version(&[0u8; 16]), None);
     }
-
-    use super::*;
 
     #[test]
     fn image_ids_count_from_bottom_row() {
@@ -402,6 +457,35 @@ mod tests {
         let img = RgbImage::from_pixel(120, 120, image::Rgb([200, 30, 30]));
         let jpg = encode_key_image(&img).unwrap();
         assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+    }
+
+    #[test]
+    fn revisions_preserve_distinct_packet_sizes() {
+        assert_eq!(Revision::from_product_id(0x0007), Some(Revision::Rev1));
+        assert_eq!(Revision::from_product_id(0x0060), Some(Revision::Rev2));
+        assert_eq!(Revision::from_product_id(0xa008), None); // Fifine microphone
+        for (revision, size) in [(Revision::Rev1, 512), (Revision::Rev2, 1024)] {
+            assert_eq!(revision.output_payload(), size);
+            let payload = vec![0x5a; size];
+            let report = output_report(revision, &payload).unwrap();
+            assert_eq!(report[0], 0);
+            assert_eq!(&report[1..size + 1], &payload);
+            assert!(output_report(revision, &vec![0; size + 1]).is_err());
+        }
+    }
+
+    #[test]
+    fn both_revisions_encode_their_own_image_dimensions() {
+        let img = RgbImage::from_pixel(128, 128, image::Rgb([30, 80, 120]));
+        for (revision, size) in [(Revision::Rev1, 105), (Revision::Rev2, 128)] {
+            let jpeg = encode_key_image_for_revision(&img, 90, 0, revision).unwrap();
+            let decoded = image::load_from_memory(&jpeg).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (size, size));
+        }
+        assert_eq!(
+            encode_key_image(&img).unwrap(),
+            encode_key_image_for_revision(&img, 90, 0, Revision::Rev2).unwrap()
+        );
     }
 
     fn hex(s: &str) -> Vec<u8> {
