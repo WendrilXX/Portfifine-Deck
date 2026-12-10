@@ -64,6 +64,10 @@ deck keeps working on a single 28 MB background process.
   * SVG/PNG/JPG icons and animated GIF keys;
   * page backgrounds;
   * titles and colors, with or without outline.
+* **Windows accent on the side RGB**: opt in under *System → Deck → RGB lighting* on
+  AmpliGame D6 revision 1. Double-press the rear RGB button to allow PC lighting control.
+  The strip follows Windows colour changes without polling or redrawing keys. See
+  [setup and hardware scope](docs/RGB.md).
 * **Stream Deck / StreamDock plugins**: install them from the Store or from a file. Plugins built
   for Fifine or Elgato (SDK v2/v3) run, whether native, Node.js or HTML. Each has its own settings
   window.

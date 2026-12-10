@@ -130,6 +130,8 @@ pub enum Input {
 pub enum Edit {
     SetKey { key: usize, slot: Option<KeySlot> },
     SetBrightness(u8),
+    /// Follow the Windows accent on supported side RGB strips.
+    SetRgbSync(bool),
     /// Minutes without use before the screens turn off (0 = never).
     SetSleep(u32),
     SetLanguage(crate::i18n::Language),
@@ -187,6 +189,7 @@ pub enum Output {
     /// Run these steps in order (a single action is a one-step list).
     Run(Vec<Step>),
     Brightness(u8),
+    RgbSync(bool),
     /// Persist the library (JSON).
     Save(String),
     /// (Re)connect to OBS with these settings.
@@ -312,6 +315,7 @@ impl Engine {
             Output::Device(engine.lib.device.clone()),
             Output::DisabledPlugins(engine.lib.disabled_plugins.clone()),
             Output::Brightness(engine.lib.brightness),
+            Output::RgbSync(engine.lib.sync_rgb_with_windows),
             Output::ObsConfig(engine.lib.obs.clone()),
         ];
         engine.refresh(&mut out);
@@ -1142,6 +1146,10 @@ impl Engine {
                 self.lib.brightness = b.min(100);
                 out.push(Output::Brightness(self.lib.brightness));
             }
+            Edit::SetRgbSync(enabled) => {
+                self.lib.sync_rgb_with_windows = enabled;
+                out.push(Output::RgbSync(enabled));
+            }
             Edit::SetSleep(minutes) => self.lib.sleep_minutes = minutes,
             Edit::SetLanguage(language) => {
                 self.lib.language = language;
@@ -1190,6 +1198,7 @@ impl Engine {
                 self.lib.rotation = old.rotation;
                 self.lib.language = old.language;
                 self.lib.device = old.device;
+                out.push(Output::RgbSync(self.lib.sync_rgb_with_windows));
                 self.loc = Location::default();
                 self.manual_profile = 0;
                 self.auto_switched = false;
@@ -1348,6 +1357,7 @@ impl Engine {
                 self.shown = vec![None; KEY_COUNT];
                 out.push(Output::Brightness(self.lib.brightness));
                 out.push(Output::Rotation(self.lib.rotation));
+                out.push(Output::RgbSync(self.lib.sync_rgb_with_windows));
             }
             Edit::RenameProfile { id, name } => {
                 let Some(i) = self.lib.profile_index(&id) else { return };
@@ -1425,6 +1435,34 @@ mod tests {
             lib.profiles[0].pages[0].keys[k] = Some(s);
         }
         Engine::new(lib).0
+    }
+
+    #[test]
+    fn rgb_sync_is_dispatched_saved_reset_and_restored() {
+        let t = Instant::now();
+        let (mut engine, startup) = Engine::new(Library::default());
+        assert!(startup.contains(&Output::RgbSync(false)));
+        let enabled = engine.handle(Input::Edit(Edit::SetRgbSync(true)), t);
+        assert!(enabled.contains(&Output::RgbSync(true)));
+        let json = enabled
+            .iter()
+            .find_map(|output| match output {
+                Output::Save(json) => Some(json),
+                _ => None,
+            })
+            .unwrap();
+        assert!(Library::from_json(json).unwrap().sync_rgb_with_windows);
+        let saved = engine.library().clone();
+        let reset = engine.handle(Input::Edit(Edit::ResetSettings), t);
+        assert!(reset.contains(&Output::RgbSync(false)));
+        assert!(!engine.library().sync_rgb_with_windows);
+        let restored = engine.handle(Input::Edit(Edit::LoadLibrary { library: Box::new(saved.clone()) }), t);
+        assert!(restored.contains(&Output::RgbSync(true)));
+        let (_, startup) = Engine::new(saved);
+        assert!(startup.contains(&Output::RgbSync(true)));
+        let disabled = engine.handle(Input::Edit(Edit::SetRgbSync(false)), t);
+        assert!(disabled.contains(&Output::RgbSync(false)));
+        assert!(!engine.library().sync_rgb_with_windows);
     }
 
     #[test]

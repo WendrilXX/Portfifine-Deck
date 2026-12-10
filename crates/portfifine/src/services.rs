@@ -146,6 +146,9 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                             Output::Brightness(b) => {
                                 let _ = commands.send(Command::Brightness(b));
                             }
+                            Output::RgbSync(enabled) => {
+                                let _ = commands.send(Command::RgbSync(enabled));
+                            }
                             Output::Run(steps) => {
                                 let _ = run.send(steps);
                             }

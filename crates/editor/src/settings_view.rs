@@ -857,6 +857,12 @@ impl DeckStudio {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.send(Edit::SetSleep(minutes)))),
             );
         }
+        let sync_rgb = self.snap.library.sync_rgb_with_windows;
+        let rgb_sync = seg_group()
+            .child(seg("rgb-sync-off", tr("Desativado"), !sync_rgb)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::SetRgbSync(false)))))
+            .child(seg("rgb-sync-on", tr("Ativado"), sync_rgb)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.send(Edit::SetRgbSync(true)))));
         let rotation = self.snap.library.rotation;
         let mut turns = seg_group();
         for (n, (deg, text)) in [(0u16, tr("Normal")), (90, "90° ↻"), (180, "180°"), (270, "90° ↺")].into_iter().enumerate() {
@@ -873,6 +879,13 @@ impl DeckStudio {
                     .child(row(true, tr("Brilho"), "", bright))
                     .child(row(false, tr("Desligar a tela após"), tr("Sem uso. O próximo toque só acende."), sleep))
                     .child(row(false, tr("Rotação"), tr("Para usar o deck de lado ou de cabeça para baixo."), turns)),
+            )
+            .child(heading(tr("Iluminação RGB")))
+            .child(
+                card()
+                    .child(row(true, tr("Sincronizar RGB com o Windows"), tr("A fita acompanha a cor de destaque do Windows."), rgb_sync))
+                    .child(notice_line(MUTED, tr("AmpliGame D6 (rev. 1): pressione duas vezes o botão RGB traseiro para permitir o controle pelo PC.").to_string()))
+                    .child(div().px_5().pb_4().text_xs().text_color(rgb(MUTED)).child(tr("Ao desativar, a fita mantém a última cor. Use o botão RGB para voltar aos efeitos do aparelho."))),
             )
     }
 

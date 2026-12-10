@@ -14,10 +14,14 @@ use deckcore::{layout, KeyFace};
 
 use crate::keyart;
 
+#[path = "rgb.rs"]
+mod rgb;
+
 pub enum Command {
     /// Face for a logical key position.
     Face(usize, KeyFace),
     Brightness(u8),
+    RgbSync(bool),
     /// Deck turned clockwise by this many degrees.
     Rotation(u16),
     /// Serial number of the deck to use when several are connected.
@@ -128,6 +132,7 @@ pub fn spawn(on_signal: impl Fn(Signal) + Send + Sync + 'static) -> Sender<Comma
 
 fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl Fn(Arc<AtomicBool>)) {
     let mut brightness = 80u8;
+    let mut sync_rgb = false;
     let mut rotation = 0u16;
     let mut preferred: Option<String> = None;
     let mut connected = false;
@@ -156,6 +161,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                 while Instant::now() < deadline {
                     match commands.recv_timeout(Duration::from_millis(100)) {
                         Ok(Command::Brightness(b)) => brightness = b,
+                        Ok(Command::RgbSync(enabled)) => sync_rgb = enabled,
                         Ok(Command::Rotation(r)) => rotation = r,
                         Ok(Command::Device(d)) => preferred = d,
                         Ok(Command::Face(..)) => {}
@@ -169,6 +175,10 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
 
         let mut animations: Vec<Option<Animation>> = (0..KEY_COUNT).map(|_| None).collect();
         let mut budget = Budget::new();
+        let mut rgb = rgb::WindowsAccentSync::new(deck.revision().supports_side_rgb());
+        if let Err(error) = rgb.configure(sync_rgb) {
+            winsys::log::warn(format!("configuring side RGB: {error}"));
+        }
         let session = (|| -> anyhow::Result<bool> {
             deck.init(brightness)?;
             connected = true;
@@ -206,6 +216,12 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                         Ok(Command::Brightness(b)) => {
                             brightness = b;
                             deck.set_brightness(b)?;
+                        }
+                        Ok(Command::RgbSync(enabled)) => {
+                            sync_rgb = enabled;
+                            if let Err(error) = rgb.configure(enabled) {
+                                winsys::log::warn(format!("configuring side RGB: {error}"));
+                            }
                         }
                         Ok(Command::Device(d)) => {
                             preferred = d;
@@ -278,6 +294,9 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                 if dirty {
                     deck.flush()?;
                 }
+
+                // Keep RGB outside the entire LCD batch; it never adds image commits or pauses.
+                rgb.update(|color| deck.set_side_rgb(color))?;
 
                 if last_ka.elapsed() >= KEEP_ALIVE_EVERY {
                     deck.keep_alive()?;
