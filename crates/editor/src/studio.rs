@@ -180,6 +180,8 @@ pub struct DeckStudio {
     firmware: Option<String>,
     /// Hardware model of the deck in use.
     model: Option<String>,
+    /// The deck in use has a side RGB strip we can drive (hides the option otherwise).
+    side_rgb: bool,
     /// USB product ids of D6-like decks this version doesn't know (shown instead of "searching").
     unknown_decks: Vec<u16>,
     /// Windows is slow to list USB devices (a stuck device), so the deck isn't found yet.
@@ -313,6 +315,7 @@ impl DeckStudio {
             devices: Vec::new(),
             firmware: None,
             model: None,
+            side_rgb: false,
             unknown_decks: Vec::new(),
             usb_slow: false,
             plugins: Vec::new(),
@@ -512,7 +515,8 @@ impl DeckStudio {
                     self.select(sel, cx);
                 }
             }
-            Event::Connected { serial, devices, firmware, model } => {
+            Event::Connected { serial, devices, firmware, model, side_rgb } => {
+                self.side_rgb = side_rgb;
                 self.firmware = firmware;
                 self.model = model;
                 self.unknown_decks.clear();

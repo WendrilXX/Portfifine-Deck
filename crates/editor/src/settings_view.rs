@@ -880,13 +880,15 @@ impl DeckStudio {
                     .child(row(false, tr("Desligar a tela após"), tr("Sem uso. O próximo toque só acende."), sleep))
                     .child(row(false, tr("Rotação"), tr("Para usar o deck de lado ou de cabeça para baixo."), turns)),
             )
-            .child(heading(tr("Iluminação RGB")))
-            .child(
-                card()
-                    .child(row(true, tr("Sincronizar RGB com o Windows"), tr("A fita acompanha a cor de destaque do Windows."), rgb_sync))
-                    .child(notice_line(MUTED, tr("AmpliGame D6 (rev. 1): pressione duas vezes o botão RGB traseiro para permitir o controle pelo PC.").to_string()))
-                    .child(div().px_5().pb_4().text_xs().text_color(rgb(MUTED)).child(tr("Ao desativar, a fita mantém a última cor. Use o botão RGB para voltar aos efeitos do aparelho."))),
-            )
+            // Only for a connected deck whose side strip we can drive.
+            .when(self.side_rgb && matches!(self.link, Link::Online(_)), |page| {
+                page.child(heading(tr("Iluminação RGB"))).child(
+                    card()
+                        .child(row(true, tr("Sincronizar RGB com o Windows"), tr("A fita acompanha a cor de destaque do Windows."), rgb_sync))
+                        .child(notice_line(MUTED, tr("AmpliGame D6 (rev. 1): pressione duas vezes o botão RGB traseiro para permitir o controle pelo PC.").to_string()))
+                        .child(div().px_5().pb_4().text_xs().text_color(rgb(MUTED)).child(tr("Ao desativar, a fita mantém a última cor. Use o botão RGB para voltar aos efeitos do aparelho."))),
+                )
+            })
     }
 
     /// Back to the deck with the action library open on this category.

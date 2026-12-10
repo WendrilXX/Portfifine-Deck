@@ -496,7 +496,7 @@ mod tests {
         let payload = commands::side_rgb(color);
         assert_eq!(payload.len(), 60);
         assert_eq!(&payload[..6], b"CRT\x41\x64\x12");
-        assert!(payload[6..].chunks_exact(3).all(|c| c == color));
+        assert!(payload[6..].as_chunks::<3>().0.iter().all(|c| *c == color));
         let report = output_report(rev1, &payload).unwrap();
         assert_eq!(rev1.output_payload() + 1, 513);
         assert_eq!(report[0], 0);

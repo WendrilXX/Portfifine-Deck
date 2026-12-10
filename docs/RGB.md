@@ -19,6 +19,8 @@ Disabling the setting stops colour writes and releases the Windows notification 
 It leaves the last colour on the strip. Use the rear RGB button to return to built-in effects;
 Portfifine does not restore the previous built-in animation.
 
+The editor only shows the option while a deck with this capability is connected.
+
 The capability lives in the driver's revision table. Revision 2 (`3142:0060`) remains disabled
 until this project's implementation is verified on that hardware. Its LCD operation is unchanged.
 
@@ -72,7 +74,7 @@ cargo run -p portfifine --example windows_accent --locked
 ## References
 
 - [FIFINE manual: RGB / Plugin Control](https://m.media-amazon.com/images/I/B10SRIOVtDL.pdf).
-- [Official RGB Control plugin](https://cdn.key123.vip/plugin/Utilities/com.mirabox.streamdock.lampControlD6.sdPlugin/com.mirabox.streamdock.lampControlD6.sdPlugin.zip),
-  which emits `[65, 100, 18, ...RGB]` through `lampControlD6`.
+- The official RGB Control plugin (`com.mirabox.streamdock.lampControlD6`, from the vendor's
+  plugin store), which emits `[65, 100, 18, ...RGB]` through `lampControlD6`.
 - [UISettings.GetColorValue](https://learn.microsoft.com/en-us/uwp/api/windows.ui.viewmanagement.uisettings.getcolorvalue)
   and [ColorValuesChanged](https://learn.microsoft.com/en-us/uwp/api/windows.ui.viewmanagement.uisettings.colorvalueschanged).

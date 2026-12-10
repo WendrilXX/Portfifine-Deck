@@ -39,6 +39,9 @@ pub enum Event {
         /// Hardware model in use (e.g. `AmpliGame D6 (rev. 1)`).
         #[serde(default)]
         model: Option<String>,
+        /// The deck in use has a side RGB strip Portfifine can drive.
+        #[serde(default)]
+        side_rgb: bool,
     },
     /// The deck is not available; `fifine` = the fifine Control Deck app is holding it.
     Disconnected {

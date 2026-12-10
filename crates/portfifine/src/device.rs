@@ -34,6 +34,7 @@ pub enum Signal {
         devices: Vec<String>,
         firmware: Option<String>,
         model: String,
+        side_rgb: bool,
     },
     /// The deck cannot be opened; `fifine` = the official app is running and holds it.
     Unavailable {
@@ -194,6 +195,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                 devices: deck::list_serials(),
                 firmware: deck::firmware_version(deck.serial()),
                 model: deck.revision().name().to_string(),
+                side_rgb: deck.revision().supports_side_rgb(),
             });
 
             let mut last_ka = Instant::now();
