@@ -14,8 +14,10 @@ Verified on AmpliGame D6 revision 1, USB `3142:0007`, firmware `V2.D6.00.002`:
 Two distinct quick presses are required. Holding the button turns the strip on/off;
 a single short press selects a built-in effect. Colours from the host are ignored outside
 PC lighting mode. The rear-button step may be needed again after power is removed.
+After reconnecting, double-press the rear button and change the Windows accent to check
+that the strip follows it. To reapply the current colour without changing it, toggle sync off and on.
 
-Disabling the setting stops colour writes and releases the Windows notification subscription.
+Disabling the setting stops colour writes and releases both Windows subscriptions.
 It leaves the last colour on the strip. Use the rear RGB button to return to built-in effects;
 Portfifine does not restore the previous built-in animation.
 
@@ -34,8 +36,14 @@ the device is disconnected, so reconnecting applies the saved preference.
 `portfifine::device::rgb::WindowsAccentSync` owns the Windows Runtime apartment, `UISettings`,
 the `ColorValuesChanged` subscription and the colour send state. Its callback only sets an
 atomic dirty flag. The device thread reads `GetColorValue(UIColorType::Accent)` initially and
-after a notification. It does not poll the registry or query the colour every 500 ms.
-Disabling cancels pending repeats and removes the subscription; reconnecting creates fresh state.
+after a notification. We observed the core miss a `ColorValuesChanged` event even while
+a separate `UISettings` instance reported the new accent. As a fallback,
+`RegNotifyChangeKeyValue` watches `HKCU\Software\Microsoft\Windows\DWM`
+with notification-only access. The device loop checks a nonblocking event and re-reads the
+WinRT accent once, 250 ms after the last write. It never reads registry values. An unchanged
+colour causes no extra RGB writes. If the watch is unavailable, WinRT keeps working on its own.
+Disabling sync or disconnecting the deck cancels pending work and releases both subscriptions.
+Reconnecting creates fresh state.
 
 For reliable application on the tested device, each changed accent is reapplied at most every
 50 ms for 250 ms. These are identical steady-colour frames, not a flash. An unchanged notification

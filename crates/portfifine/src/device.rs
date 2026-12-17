@@ -306,6 +306,7 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                 }
             }
         })();
+        drop(rgb); // Release colour notifications before the reconnect delay.
 
         match session {
             Ok(true) => return, // app is shutting down
