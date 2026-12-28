@@ -37,7 +37,8 @@ pub fn import_all(plugin_actions: HashMap<String, String>) -> Report {
     let images = winsys::app_dir().map(|d| d.join("images"));
     for root in roots() {
         let Ok(entries) = fs::read_dir(&root) else { continue };
-        let source = if root.to_string_lossy().contains("Elgato") { "Elgato" } else { "Fifine" };
+        let is_elgato = root.to_string_lossy().contains("Elgato");
+        let source = if is_elgato { "Elgato" } else { "Fifine" };
         let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_profile_dir(p)).collect();
         dirs.sort();
         for dir in dirs {
@@ -47,6 +48,7 @@ pub fn import_all(plugin_actions: HashMap<String, String>) -> Report {
                 images: images.clone(),
                 unsupported: Vec::new(),
                 plugin_actions: plugin_actions.clone(),
+                bottom_up: !is_elgato,
             };
             if let Some(mut profile) = conv.profile() {
                 if profile.pages.iter().all(|p| p.keys.iter().all(Option::is_none)) {
@@ -122,7 +124,8 @@ fn import_archive_with(
             .find(|p| is_profile_dir(p) && p.join("manifest.json").is_file())
             .ok_or_else(invalid)?
     };
-    let mut conv = Converter { root, tag: tag.to_string(), images, unsupported: Vec::new(), plugin_actions };
+    let bottom_up = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("streamDockProfile"));
+    let mut conv = Converter { root, tag: tag.to_string(), images, unsupported: Vec::new(), plugin_actions, bottom_up };
     let profile = conv.profile().ok_or_else(invalid)?;
     if profile.pages.iter().all(|p| p.keys.iter().all(Option::is_none)) {
         return Err(tr("o perfil não tem teclas").into());
@@ -141,6 +144,8 @@ struct Converter {
     images: Option<PathBuf>,
     unsupported: Vec<String>,
     plugin_actions: HashMap<String, String>,
+    /// Fifine / HotSpot StreamDock numbers rows bottom-to-top (row 0 = bottom, row 2 = top).
+    bottom_up: bool,
 }
 
 impl Converter {
@@ -181,7 +186,7 @@ impl Converter {
         let mut back_at: Option<usize> = None;
         if let Some(actions) = manifest["Actions"].as_object() {
             for (pos, action) in actions {
-                let Some(index) = position(pos) else { continue };
+                let Some(index) = position(pos, self.bottom_up) else { continue };
                 if action["Controller"].as_str().is_some_and(|c| c.eq_ignore_ascii_case("knob")) {
                     // The D6 has no dials.
                     let name = action["Name"].as_str().unwrap_or("?");
@@ -301,10 +306,15 @@ fn uuid(action: &Value) -> String {
 }
 
 /// "column,row" → key index, ignoring positions outside the 3×5 deck.
-fn position(pos: &str) -> Option<usize> {
+fn position(pos: &str, bottom_up: bool) -> Option<usize> {
     let (c, r) = pos.split_once(',')?;
     let (c, r): (usize, usize) = (c.trim().parse().ok()?, r.trim().parse().ok()?);
-    (c < COLS && r < ROWS).then_some(r * COLS + c)
+    if c < COLS && r < ROWS {
+        let row = if bottom_up { ROWS - 1 - r } else { r };
+        Some(row * COLS + c)
+    } else {
+        None
+    }
 }
 
 fn spotify(id: &str) -> Option<SpotifyCommand> {
@@ -423,7 +433,7 @@ mod tests {
         );
         let mut plugin_actions = HashMap::new();
         plugin_actions.insert("com.demo.tool.act".to_string(), "com.demo.tool".to_string());
-        let mut conv = Converter { root: root.clone(), tag: "t".into(), images: None, unsupported: Vec::new(), plugin_actions };
+        let mut conv = Converter { root: root.clone(), tag: "t".into(), images: None, unsupported: Vec::new(), plugin_actions, bottom_up: false };
         let p = conv.profile().unwrap();
         let keys = &p.pages[0].keys;
         assert_eq!(p.name, "Scenes 1");
@@ -485,11 +495,12 @@ mod tests {
         assert_eq!(p.name, "Music");
         assert_eq!(p.pages.len(), 1, "trailing blank page dropped");
         let keys = &p.pages[0].keys;
-        let vol = keys[0].as_ref().unwrap();
+        // StreamDock row 0 is the bottom row (index 10..14 on a 3×5 deck).
+        let vol = keys[10].as_ref().unwrap();
         assert_eq!(vol.tap, Some(Behavior::Action { action: Action::Media { key: MediaKey::VolumeDown } }));
         assert!(vol.appearance.icon.as_deref().is_some_and(|i| i.ends_with("store1-VOL.png")), "image copied from the root Images folder");
-        assert_eq!(keys[1].as_ref().unwrap().tap, Some(Behavior::Action { action: Action::Media { key: MediaKey::Previous } }));
-        assert!(keys[2].is_none(), "dial actions skipped");
+        assert_eq!(keys[11].as_ref().unwrap().tap, Some(Behavior::Action { action: Action::Media { key: MediaKey::Previous } }));
+        assert!(keys[12].is_none(), "dial actions skipped");
         assert_eq!(unsupported, vec!["Zoom (botão giratório)".to_string()]);
 
         // Not a zip / zip without a profile.
