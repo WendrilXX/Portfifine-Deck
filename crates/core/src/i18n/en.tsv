@@ -820,3 +820,7 @@ Sincronizar RGB com o Windows	Sync RGB with Windows
 A fita acompanha a cor de destaque do Windows.	The strip follows the Windows accent colour.
 AmpliGame D6 (rev. 1): pressione duas vezes o botão RGB traseiro para permitir o controle pelo PC.	AmpliGame D6 (rev. 1): double-press the rear RGB button to allow PC lighting control.
 Ao desativar, a fita mantém a última cor. Use o botão RGB para voltar aos efeitos do aparelho.	When disabled, the strip keeps its last colour. Use the RGB button to return to the device effects.
+
+# Sleep with display
+Desligar o deck com a tela	Turn off deck with display
+Apaga o brilho do deck automaticamente quando o Windows desliga o monitor ou suspende.	Automatically turns off the deck backlight when Windows turns off the display or suspends.

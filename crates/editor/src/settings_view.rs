@@ -731,6 +731,17 @@ impl DeckStudio {
                 )),
             ));
         }
+        let sleep_disp = self.snap.library.sleep_with_display;
+        start = start.child(row(
+            false,
+            tr("Desligar o deck com a tela"),
+            tr("Apaga o brilho do deck automaticamente quando o Windows desliga o monitor ou suspende."),
+            switch("sleep-with-display", if sleep_disp { tr("Ligado") } else { tr("Desligado") }, sleep_disp).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, _cx| {
+                    this.send(Edit::SetSleepWithDisplay(!sleep_disp));
+                }),
+            ),
+        ));
         div()
             .flex()
             .flex_col()
