@@ -33,9 +33,9 @@ fn key_by_name(name: &str) -> Option<VKey> {
         }
     }
     Some(match n.as_str() {
-        "ctrl" | "control" => k(0x11),
-        "shift" => k(0x10),
-        "alt" => k(0x12),
+        "ctrl" | "control" => k(0xA2),
+        "shift" => k(0xA0),
+        "alt" => k(0xA4),
         "win" | "windows" | "super" | "meta" => ext(0x5B),
         "enter" | "return" => k(0x0D),
         "esc" | "escape" => k(0x1B),
@@ -83,10 +83,10 @@ mod tests {
 
     #[test]
     fn parses_hotkeys() {
-        assert_eq!(parse_hotkey("ctrl+shift+m").unwrap(), vec![k(0x11), k(0x10), k(0x4D)]);
-        assert_eq!(parse_hotkey(" Alt + F4 ").unwrap(), vec![k(0x12), k(0x73)]);
+        assert_eq!(parse_hotkey("ctrl+shift+m").unwrap(), vec![k(0xA2), k(0xA0), k(0x4D)]);
+        assert_eq!(parse_hotkey(" Alt + F4 ").unwrap(), vec![k(0xA4), k(0x73)]);
         assert_eq!(parse_hotkey("win+left").unwrap(), vec![ext(0x5B), ext(0x25)]);
-        assert_eq!(parse_hotkey("ctrl+1").unwrap(), vec![k(0x11), k(0x31)]);
+        assert_eq!(parse_hotkey("ctrl+1").unwrap(), vec![k(0xA2), k(0x31)]);
         assert!(parse_hotkey("").is_err());
         assert!(parse_hotkey("ctrl+banana").is_err());
     }

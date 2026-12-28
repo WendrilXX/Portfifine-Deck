@@ -138,7 +138,12 @@ impl Spotify {
     pub fn now_playing(&self) -> Option<NowPlaying> {
         unsafe {
             if (self.f.is_running)(self.h) == 0 {
-                return None;
+                // Spotify may have started after Portfifine: restart the monitor once to attach.
+                (self.f.stop)(self.h);
+                (self.f.start)(self.h);
+                if (self.f.is_running)(self.h) == 0 {
+                    return None;
+                }
             }
             let mut raw: RawState = std::mem::zeroed();
             if (self.f.latest_state)(self.h, &mut raw) == 0 {
