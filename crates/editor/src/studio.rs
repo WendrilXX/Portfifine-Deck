@@ -3819,6 +3819,40 @@ impl DeckStudio {
                     .child(hint(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")))
                     .into_any_element()
             }
+            Action::Herdr { scope } => {
+                let mut row = seg_group();
+                for (n, sc) in deckcore::HerdrScope::ALL.into_iter().enumerate() {
+                    let set = set.clone();
+                    row = row.child(
+                        seg(SharedString::from(format!("herdr-{field:?}-{n}")), sc.label(), *scope == sc)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Herdr { scope: sc }, cx))),
+                    );
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Herdr live status ({blocked} {done} {working} {idle} {unknown} {total})"))
+                    .child(div().flex().child(row))
+                    .into_any_element()
+            }
+            Action::AiUsage { provider } => {
+                let mut row = seg_group();
+                for (n, p) in deckcore::AiProvider::ALL.into_iter().enumerate() {
+                    let set = set.clone();
+                    row = row.child(
+                        seg(SharedString::from(format!("aiu-{field:?}-{n}")), p.label(), *provider == p)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::AiUsage { provider: p }, cx))),
+                    );
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("AI usage quota ({5h} {week} and \\n)"))
+                    .child(div().flex().flex_wrap().child(row))
+                    .into_any_element()
+            }
             Action::Sound { volume, .. } => {
                 let current = *volume;
                 let input = self.field(field, cx);

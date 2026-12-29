@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::action::{Action, AudioCommand, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
+use crate::action::{Action, AiProvider, AudioCommand, HerdrScope, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
 use crate::obs::{ObsCommand, ObsSettings, ObsStatus};
 use crate::plugin::{PluginKey, PluginUpdate};
 use crate::model::{Appearance, Behavior, KeySlot, Library, Page, TitlePos};
@@ -107,6 +107,33 @@ pub struct Location {
     pub folder: Vec<usize>,
 }
 
+/// Live AI quota remaining percentages (AGY native Windows + Claude Code WSL when running).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AiUsageState {
+    pub agy_gemini_5h: Option<u8>,
+    pub agy_gemini_week: Option<u8>,
+    pub agy_claude_5h: Option<u8>,
+    pub agy_claude_week: Option<u8>,
+    pub claude_code_5h: Option<u8>,
+    pub claude_code_week: Option<u8>,
+    pub claude_wsl_off: bool,
+}
+
+/// Live Herdr agent counts across Windows and/or WSL sessions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct HerdrState {
+    pub win_blocked: u16,
+    pub win_done: u16,
+    pub win_working: u16,
+    pub win_idle: u16,
+    pub win_unknown: u16,
+    pub wsl_blocked: u16,
+    pub wsl_done: u16,
+    pub wsl_working: u16,
+    pub wsl_idle: u16,
+    pub wsl_unknown: u16,
+}
+
 #[derive(Debug, Clone)]
 pub enum Input {
     KeyDown(usize),
@@ -117,6 +144,8 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    Herdr(HerdrState),
+    AiUsage(AiUsageState),
     Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
@@ -271,6 +300,8 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    herdr: Option<HerdrState>,
+    ai_usage: Option<AiUsageState>,
     discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -304,6 +335,8 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            herdr: None,
+            ai_usage: None,
             discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -334,6 +367,25 @@ impl Engine {
     /// True when a visible key shows audio state (worth polling Windows for it).
     pub fn wants_audio(&self) -> bool {
         self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Audio { .. } })))
+    }
+
+    pub fn wants_herdr(&self) -> bool {
+        self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Herdr { .. } })))
+    }
+
+    pub fn wants_agy_usage(&self) -> bool {
+        self.view().keys.iter().flatten().any(|s| {
+            matches!(
+                s.tap,
+                Some(Behavior::Action { action: Action::AiUsage { provider: AiProvider::AgyGemini | AiProvider::AgyClaude } })
+            )
+        })
+    }
+
+    pub fn wants_claude_usage(&self) -> bool {
+        self.view().keys.iter().flatten().any(|s| {
+            matches!(s.tap, Some(Behavior::Action { action: Action::AiUsage { provider: AiProvider::ClaudeCode } }))
+        })
     }
 
     /// Makes random multi-actions predictable in tests.
@@ -425,6 +477,18 @@ impl Engine {
             Input::Audio(state) => {
                 if self.audio != Some(state) {
                     self.audio = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::Herdr(state) => {
+                if self.herdr != Some(state) {
+                    self.herdr = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::AiUsage(state) => {
+                if self.ai_usage != Some(state) {
+                    self.ai_usage = Some(state);
                     self.refresh(&mut out);
                 }
             }
@@ -838,7 +902,12 @@ impl Engine {
         // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
         // top of, or replace, the picture (usually the action's default icon).
         let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
-        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
+        let is_live_overlay = is_plugin
+            || matches!(
+                &slot.tap,
+                Some(Behavior::Action { action: Action::Herdr { .. } | Action::AiUsage { .. } })
+            );
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_live_overlay) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -867,7 +936,7 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
-        if is_plugin {
+        if is_live_overlay {
             if let Some(path) = &look.icon {
                 face.icon = FaceIcon::File(path.clone());
             }
@@ -936,6 +1005,68 @@ impl Engine {
                         face.title = if ok { "✓".into() } else { "⚠".into() };
                         face.title_pos = Some(TitlePos::Middle);
                         face.title_size = Some(48);
+                    }
+                }
+            }
+            Some(Behavior::Action { action: Action::Herdr { scope } }) => {
+                if let Some(h) = self.herdr {
+                    let (blocked, done, working, idle, unknown) = match scope {
+                        HerdrScope::All => (
+                            h.win_blocked + h.wsl_blocked,
+                            h.win_done + h.wsl_done,
+                            h.win_working + h.wsl_working,
+                            h.win_idle + h.wsl_idle,
+                            h.win_unknown + h.wsl_unknown,
+                        ),
+                        HerdrScope::Windows => (h.win_blocked, h.win_done, h.win_working, h.win_idle, h.win_unknown),
+                        HerdrScope::Wsl => (h.wsl_blocked, h.wsl_done, h.wsl_working, h.wsl_idle, h.wsl_unknown),
+                    };
+                    let total = blocked + done + working + idle + unknown;
+                    if auto_title {
+                        face.title_plain = true;
+                        face.title_pos = face.title_pos.or(Some(TitlePos::Middle));
+                        face.title = if unknown > 0 {
+                            format!("blocked: {blocked}\ndone: {done}\nworking: {working}\nidle: {idle}\nunknown: {unknown}")
+                        } else {
+                            format!("blocked: {blocked}\ndone: {done}\nworking: {working}\nidle: {idle}")
+                        };
+                    } else if face.title.contains('{') || face.title.contains("\\n") || face.title.contains("/n") {
+                        face.title = face
+                            .title
+                            .replace("{blocked}", &blocked.to_string())
+                            .replace("{done}", &done.to_string())
+                            .replace("{working}", &working.to_string())
+                            .replace("{idle}", &idle.to_string())
+                            .replace("{unknown}", &unknown.to_string())
+                            .replace("{total}", &total.to_string())
+                            .replace("\\n", "\n")
+                            .replace("/n", "\n");
+                    }
+                }
+            }
+            Some(Behavior::Action { action: Action::AiUsage { provider } }) => {
+                if let Some(u) = self.ai_usage {
+                    let fmt = |v: Option<u8>| v.map(|n| format!("{n}%")).unwrap_or_else(|| "--%".into());
+                    let (h5, wk, wsl_off) = match provider {
+                        AiProvider::AgyGemini => (fmt(u.agy_gemini_5h), fmt(u.agy_gemini_week), false),
+                        AiProvider::AgyClaude => (fmt(u.agy_claude_5h), fmt(u.agy_claude_week), false),
+                        AiProvider::ClaudeCode => (fmt(u.claude_code_5h), fmt(u.claude_code_week), u.claude_wsl_off),
+                    };
+                    if auto_title {
+                        face.title_plain = true;
+                        face.title_pos = face.title_pos.or(Some(TitlePos::Middle));
+                        face.title = if wsl_off {
+                            "Claude\nWSL off".into()
+                        } else {
+                            format!("5h {h5}\nWeek {wk}")
+                        };
+                    } else if face.title.contains('{') || face.title.contains("\\n") || face.title.contains("/n") {
+                        face.title = face
+                            .title
+                            .replace("{5h}", &h5)
+                            .replace("{week}", &wk)
+                            .replace("\\n", "\n")
+                            .replace("/n", "\n");
                     }
                 }
             }
