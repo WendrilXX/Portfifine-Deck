@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::action::{Action, AudioCommand, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
+use crate::action::{Action, AudioCommand, GHelperCommand, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
 use crate::obs::{ObsCommand, ObsSettings, ObsStatus};
 use crate::plugin::{PluginKey, PluginUpdate};
 use crate::model::{Appearance, Behavior, KeySlot, Library, Page, TitlePos};
@@ -62,8 +62,11 @@ pub struct KeyFace {
     pub title: String,
     pub color: u32,
     pub icon: FaceIcon,
-    /// Drawn darker (e.g. paused track).
+    /// Drawn darker (e.g. paused track, with pause bars).
     pub dim: bool,
+    /// Drawn subtly darker without pause bars (e.g. inactive toggle/mode key).
+    #[serde(default)]
+    pub inactive: bool,
     #[serde(default)]
     pub title_pos: Option<TitlePos>,
     #[serde(default)]
@@ -84,7 +87,7 @@ impl KeyFace {
     }
 
     pub fn plain(title: String, color: u32, icon: FaceIcon) -> Self {
-        Self { title, color, icon, dim: false, title_pos: None, title_size: None, title_color: None, title_plain: false, background: None }
+        Self { title, color, icon, dim: false, inactive: false, title_pos: None, title_size: None, title_color: None, title_plain: false, background: None }
     }
 }
 
@@ -107,6 +110,15 @@ pub struct Location {
     pub folder: Vec<usize>,
 }
 
+/// Live G-Helper state read from `%APPDATA%\GHelper\config.json`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GHelperState {
+    /// 0 = Balanced, 1 = Turbo, 2 = Silent.
+    pub performance_mode: Option<u8>,
+    /// 0 = Eco, 1 = Standard, 2 = Ultimate, 3 = Optimized.
+    pub gpu_mode: Option<u8>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Input {
     KeyDown(usize),
@@ -117,6 +129,7 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    GHelper(GHelperState),
     Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
@@ -271,6 +284,7 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    ghelper: Option<GHelperState>,
     discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -304,6 +318,7 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            ghelper: None,
             discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -334,6 +349,10 @@ impl Engine {
     /// True when a visible key shows audio state (worth polling Windows for it).
     pub fn wants_audio(&self) -> bool {
         self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Audio { .. } })))
+    }
+
+    pub fn wants_ghelper(&self) -> bool {
+        self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::GHelper { .. } })))
     }
 
     /// Makes random multi-actions predictable in tests.
@@ -425,6 +444,12 @@ impl Engine {
             Input::Audio(state) => {
                 if self.audio != Some(state) {
                     self.audio = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::GHelper(state) => {
+                if self.ghelper != Some(state) {
+                    self.ghelper = Some(state);
                     self.refresh(&mut out);
                 }
             }
@@ -838,7 +863,9 @@ impl Engine {
         // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
         // top of, or replace, the picture (usually the action's default icon).
         let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
-        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
+        let is_live_overlay = is_plugin
+            || matches!(&slot.tap, Some(Behavior::Action { action: Action::GHelper { .. } }));
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_live_overlay) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -867,7 +894,7 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
-        if is_plugin {
+        if is_live_overlay {
             if let Some(path) = &look.icon {
                 face.icon = FaceIcon::File(path.clone());
             }
@@ -936,6 +963,25 @@ impl Engine {
                         face.title = if ok { "✓".into() } else { "⚠".into() };
                         face.title_pos = Some(TitlePos::Middle);
                         face.title_size = Some(48);
+                    }
+                }
+            }
+            Some(Behavior::Action { action: Action::GHelper { command, off_icon, .. } }) => {
+                if let Some(g) = self.ghelper {
+                    let active = match command {
+                        GHelperCommand::Open => Some(true),
+                        GHelperCommand::Balanced => g.performance_mode.map(|m| m == 0),
+                        GHelperCommand::Turbo => g.performance_mode.map(|m| m == 1),
+                        GHelperCommand::Silent => g.performance_mode.map(|m| m == 2),
+                        GHelperCommand::Eco => g.gpu_mode.map(|m| m == 0),
+                        GHelperCommand::Standard => g.gpu_mode.map(|m| m == 1),
+                    };
+                    if active == Some(false) {
+                        if let Some(path) = off_icon.as_deref().filter(|p| !p.trim().is_empty()) {
+                            face.icon = FaceIcon::File(path.to_string());
+                        } else {
+                            face.inactive = true;
+                        }
                     }
                 }
             }

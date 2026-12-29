@@ -1,6 +1,6 @@
 //! The action library shown on the right: what can be dragged onto a key.
 
-use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
+use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, GHelperCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
 use deckcore::i18n::tr;
 
 
@@ -12,13 +12,14 @@ pub enum Category {
     Spotify,
     Obs,
     Discord,
+    GHelper,
     Deck,
     Mouse,
     Advanced,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::Deck,
         Category::System,
         Category::Audio,
@@ -26,6 +27,7 @@ impl Category {
         Category::Spotify,
         Category::Obs,
         Category::Discord,
+        Category::GHelper,
         Category::Mouse,
         Category::Advanced,
     ];
@@ -36,6 +38,7 @@ impl Category {
             Category::Audio => tr("Áudio"),
             Category::Obs => tr("OBS Studio"),
             Category::Discord => "Discord",
+            Category::GHelper => "G-Helper",
             Category::Mouse => tr("Mouse"),
             Category::Media => tr("Mídia do Windows"),
             Category::Spotify => tr("Spotify"),
@@ -51,6 +54,7 @@ impl Category {
             Category::Audio => "volume",
             Category::Obs => "record",
             Category::Discord => "headphones",
+            Category::GHelper => "zap",
             Category::Mouse => "mouse",
             Category::Media => "play",
             Category::Spotify => "music",
@@ -144,6 +148,21 @@ pub fn entries() -> Vec<Entry> {
         tr("Entra num canal de voz escolhido"),
         Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
     ));
+    for command in GHelperCommand::ALL {
+        let description = match command {
+            GHelperCommand::Open => "Open G-Helper (ASUS)",
+            GHelperCommand::Silent | GHelperCommand::Balanced | GHelperCommand::Turbo => {
+                "G-Helper performance mode with live active state"
+            }
+            GHelperCommand::Eco | GHelperCommand::Standard => "G-Helper GPU mode with live active state",
+        };
+        v.push(action(
+            GHelper,
+            command.label(),
+            description,
+            Action::GHelper { command, hotkey: command.default_hotkey().into(), off_icon: None },
+        ));
+    }
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }

@@ -61,6 +61,14 @@ pub enum Action {
     CloseApp { exe: String },
     /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
     Discord { command: crate::discord::DiscordCommand },
+    /// Native ASUS G-Helper control with live active-mode highlight from config.json.
+    GHelper {
+        command: GHelperCommand,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hotkey: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        off_icon: Option<String>,
+    },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -81,6 +89,50 @@ fn empty_settings() -> String {
 
 fn full_volume() -> u8 {
     100
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GHelperCommand {
+    Open,
+    Silent,
+    Balanced,
+    Turbo,
+    Eco,
+    Standard,
+}
+
+impl GHelperCommand {
+    pub const ALL: [GHelperCommand; 6] = [
+        GHelperCommand::Open,
+        GHelperCommand::Silent,
+        GHelperCommand::Balanced,
+        GHelperCommand::Turbo,
+        GHelperCommand::Eco,
+        GHelperCommand::Standard,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GHelperCommand::Open => "G-Helper",
+            GHelperCommand::Silent => "Silent",
+            GHelperCommand::Balanced => "Balanced",
+            GHelperCommand::Turbo => "Turbo",
+            GHelperCommand::Eco => "Eco",
+            GHelperCommand::Standard => "Standard",
+        }
+    }
+
+    pub fn default_hotkey(self) -> &'static str {
+        match self {
+            GHelperCommand::Open => "ctrl+shift+f12",
+            GHelperCommand::Eco => "ctrl+shift+alt+f14",
+            GHelperCommand::Standard => "ctrl+shift+alt+f15",
+            GHelperCommand::Silent => "ctrl+shift+alt+f16",
+            GHelperCommand::Balanced => "ctrl+shift+alt+f17",
+            GHelperCommand::Turbo => "ctrl+shift+alt+f18",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -223,6 +275,7 @@ impl Action {
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
             Action::Discord { command } => command.label().into(),
+            Action::GHelper { command, .. } => command.label().into(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])
