@@ -62,7 +62,7 @@ fn connect_once() -> Result<CoreLink, String> {
     let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).map_err(|e| e.to_string())?;
     let _ = stream.set_nodelay(true);
     let mut writer = BufWriter::new(stream.try_clone().map_err(|e| e.to_string())?);
-    write_message(&mut writer, &Request::Hello { token: endpoint.token }).map_err(|e| e.to_string())?;
+    write_message(&mut writer, &Request::Hello { token: endpoint.token, headless: false }).map_err(|e| e.to_string())?;
 
     // The timeout must be set on the handle that reads: on Windows each cloned socket
     // handle keeps its own receive timeout.

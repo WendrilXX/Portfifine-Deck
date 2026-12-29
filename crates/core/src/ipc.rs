@@ -16,7 +16,11 @@ use crate::engine::{Edit, Snapshot};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    Hello { token: String },
+    Hello {
+        token: String,
+        #[serde(default)]
+        headless: bool,
+    },
     Edit { edit: Edit },
     /// Discord credentials and authorization: handled by the core's Discord client, never saved
     /// in the library.
@@ -109,7 +113,7 @@ mod tests {
     fn messages_round_trip_over_a_stream() {
         let (engine, _) = Engine::new(Library::default());
         let mut buf = Vec::new();
-        write_message(&mut buf, &Request::Hello { token: "abc".into() }).unwrap();
+        write_message(&mut buf, &Request::Hello { token: "abc".into(), headless: false }).unwrap();
         write_message(
             &mut buf,
             &Request::Edit {
@@ -120,7 +124,7 @@ mod tests {
         write_message(&mut buf, &Event::Snapshot { snapshot: Box::new(engine.snapshot()) }).unwrap();
 
         let mut r = io::BufReader::new(&buf[..]);
-        assert!(matches!(read_message::<Request>(&mut r).unwrap(), Some(Request::Hello { token }) if token == "abc"));
+        assert!(matches!(read_message::<Request>(&mut r).unwrap(), Some(Request::Hello { token, .. }) if token == "abc"));
         assert!(matches!(
             read_message::<Request>(&mut r).unwrap(),
             Some(Request::Edit { edit: Edit::SetKey { key: 3, .. } })

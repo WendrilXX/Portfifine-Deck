@@ -19,10 +19,16 @@ use deckcore::{Input, Snapshot};
 pub const EDITOR_EXE: &str = "portfifine-editor.exe";
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
+struct ClientConn {
+    id: u64,
+    headless: bool,
+    writer: BufWriter<TcpStream>,
+}
+
 #[derive(Default)]
 struct State {
-    /// Writer half of the connected editor, tagged with a connection number.
-    client: Option<(u64, BufWriter<TcpStream>)>,
+    /// Connected IPC clients (editor + any headless/MCP clients).
+    clients: Vec<ClientConn>,
     next_id: u64,
     snapshot: Option<Snapshot>,
     link: Option<Event>,
@@ -60,15 +66,16 @@ impl Hub {
             Event::Plugins { .. } => st.plugins = Some(event.clone()),
             _ => {}
         }
-        if let Some((_, w)) = st.client.as_mut() {
-            if write_message(w, &event).is_err() {
-                st.client = None;
+        st.clients.retain_mut(|c| {
+            if matches!(event, Event::Focus) && c.headless {
+                return true;
             }
-        }
+            write_message(&mut c.writer, &event).is_ok()
+        });
     }
 
     pub fn editor_connected(&self) -> bool {
-        self.state.lock().unwrap().client.is_some()
+        self.state.lock().unwrap().clients.iter().any(|c| !c.headless)
     }
 
     /// Focuses the open editor, or starts it.
@@ -109,17 +116,17 @@ impl Hub {
         // Timeouts are per handle on Windows: set them on the handle that reads.
         let _ = read_half.set_read_timeout(Some(HELLO_TIMEOUT));
         let mut reader = BufReader::new(read_half);
-        match read_message::<Request>(&mut reader) {
-            Ok(Some(Request::Hello { token })) if token == self.token => {}
+        let headless = match read_message::<Request>(&mut reader) {
+            Ok(Some(Request::Hello { token, headless })) if token == self.token => headless,
             _ => {
                 winsys::log::warn("rejected an IPC connection without the right token");
                 return;
             }
-        }
+        };
         let _ = reader.get_ref().set_read_timeout(None);
-        winsys::log::info("editor connected");
+        winsys::log::info(if headless { "headless IPC client connected" } else { "editor connected" });
 
-        // Register as the active editor (replacing any previous one) and replay the state.
+        // Register this client and replay the latest state.
         let id = {
             let mut st = self.state.lock().unwrap();
             st.next_id += 1;
@@ -147,7 +154,10 @@ impl Hub {
             if replay.iter().any(|e| write_message(&mut writer, e).is_err()) {
                 return;
             }
-            st.client = Some((id, writer));
+            if !headless {
+                st.clients.retain(|c| c.headless);
+            }
+            st.clients.push(ClientConn { id, headless, writer });
             id
         };
 
@@ -168,9 +178,10 @@ impl Hub {
         }
 
         let mut st = self.state.lock().unwrap();
-        if st.client.as_ref().is_some_and(|(cid, _)| *cid == id) {
-            st.client = None;
-            winsys::log::info("editor disconnected");
+        let before = st.clients.len();
+        st.clients.retain(|c| c.id != id);
+        if st.clients.len() != before {
+            winsys::log::info(if headless { "headless IPC client disconnected" } else { "editor disconnected" });
         }
     }
 }
