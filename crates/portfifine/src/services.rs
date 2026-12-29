@@ -23,6 +23,7 @@ const TICK: Duration = Duration::from_millis(40);
 const FOREGROUND_POLL: Duration = Duration::from_millis(500);
 const NOW_PLAYING_POLL: Duration = Duration::from_millis(1000);
 const AUDIO_POLL: Duration = Duration::from_millis(500);
+const MONITOR_POLL: Duration = Duration::from_secs(1);
 const FIFINE_POLL: Duration = Duration::from_secs(3);
 
 /// Starts every service; returns the engine's input queue and the plugin host.
@@ -93,12 +94,14 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
 
     let wants_now_playing = Arc::new(AtomicBool::new(engine.wants_now_playing()));
     let wants_audio = Arc::new(AtomicBool::new(engine.wants_audio()));
+    let wants_monitor = Arc::new(AtomicBool::new(engine.wants_monitor()));
 
     // Engine thread.
     {
         let run = executor.sender();
         let wants = wants_now_playing.clone();
         let wants_audio = wants_audio.clone();
+        let wants_monitor = wants_monitor.clone();
         let hub = hub.clone();
         thread::Builder::new()
             .name("engine".into())
@@ -166,6 +169,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                     }
                     wants.store(engine.wants_now_playing(), Ordering::Relaxed);
                     wants_audio.store(engine.wants_audio(), Ordering::Relaxed);
+                    wants_monitor.store(engine.wants_monitor(), Ordering::Relaxed);
                 };
                 dispatch(&engine, startup);
                 let mut last_tick = Instant::now();
@@ -193,6 +197,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     spawn_fifine_watcher(hub.clone(), in_tx.clone());
     spawn_now_playing(spotify, in_tx.clone(), wants_now_playing);
     spawn_audio_watcher(in_tx.clone(), wants_audio);
+    spawn_monitor_watcher(in_tx.clone(), wants_monitor);
 
     (in_tx, host)
 }
@@ -337,4 +342,28 @@ fn spawn_now_playing(spotify: Arc<Mutex<Option<Spotify>>>, inputs: Sender<Input>
             }
         })
         .expect("spawning now-playing thread");
+}
+
+fn spawn_monitor_watcher(inputs: Sender<Input>, wanted: Arc<AtomicBool>) {
+    thread::Builder::new()
+        .name("monitor-watch".into())
+        .spawn(move || {
+            let mut sampler = crate::monitor::Sampler::new();
+            let mut last = None;
+            loop {
+                thread::sleep(MONITOR_POLL);
+                if !wanted.load(Ordering::Relaxed) {
+                    last = None;
+                    continue;
+                }
+                let state = sampler.sample();
+                if last.as_ref() != Some(&state) {
+                    last = Some(state.clone());
+                    if inputs.send(Input::Monitor(state)).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .expect("spawning monitor watcher");
 }

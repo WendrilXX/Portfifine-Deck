@@ -11,6 +11,7 @@ mod discord;
 mod hub;
 mod keyart;
 mod media;
+mod monitor;
 mod host;
 mod obs;
 mod plugins;
