@@ -295,6 +295,12 @@ fn compose(face: &KeyFace, bg: Option<&RgbaImage>, picture: Option<&RgbaImage>) 
     }
     if face.dim {
         dim_with_pause(&mut img);
+    } else if face.inactive {
+        for p in img.pixels_mut() {
+            for c in &mut p.0 {
+                *c = (*c as f32 * 0.35) as u8;
+            }
+        }
     }
     if has_title {
         let has_icon = !matches!(face.icon, FaceIcon::None);
