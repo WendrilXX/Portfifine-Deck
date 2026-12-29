@@ -123,7 +123,7 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
         Action::System { command } => system(*command),
         Action::Mouse { action } => win::mouse(*action),
         // Plugin keys talk to their plugin directly (keyDown/keyUp from the engine).
-        Action::Plugin { .. } => Ok(()),
+        Action::Plugin { .. } | Action::Weather { .. } => Ok(()),
         // Applied by the engine; never reach the executor.
         Action::Timer { .. } | Action::DeckSleep => Ok(()),
         Action::CloseApp { exe } => close_app(exe),

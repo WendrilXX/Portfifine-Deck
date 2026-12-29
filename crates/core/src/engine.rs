@@ -107,6 +107,20 @@ pub struct Location {
     pub folder: Vec<usize>,
 }
 
+/// Native weather state shown on Weather keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WeatherState {
+    pub city: String,
+    pub temp_c: i16,
+    pub summary: String,
+    #[serde(default)]
+    pub condition: String,
+    #[serde(default)]
+    pub humidity: Option<u8>,
+    #[serde(default)]
+    pub feels_c: Option<i16>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Input {
     KeyDown(usize),
@@ -117,6 +131,7 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    Weather(WeatherState),
     Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
@@ -271,6 +286,7 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    weather: Option<WeatherState>,
     discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -304,6 +320,7 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            weather: None,
             discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -334,6 +351,17 @@ impl Engine {
     /// True when a visible key shows audio state (worth polling Windows for it).
     pub fn wants_audio(&self) -> bool {
         self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Audio { .. } })))
+    }
+
+    /// City configured on a visible native Weather key, if any.
+    pub fn weather_city(&self) -> Option<String> {
+        self.view().keys.iter().flatten().find_map(|s| match &s.tap {
+            Some(Behavior::Action { action: Action::Weather { city, .. } }) => {
+                let c = city.trim();
+                (!c.is_empty()).then(|| c.to_string())
+            }
+            _ => None,
+        })
     }
 
     /// Makes random multi-actions predictable in tests.
@@ -425,6 +453,12 @@ impl Engine {
             Input::Audio(state) => {
                 if self.audio != Some(state) {
                     self.audio = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::Weather(state) => {
+                if self.weather.as_ref() != Some(&state) {
+                    self.weather = Some(state);
                     self.refresh(&mut out);
                 }
             }
@@ -838,7 +872,9 @@ impl Engine {
         // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
         // top of, or replace, the picture (usually the action's default icon).
         let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
-        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
+        let is_live_overlay = is_plugin
+            || matches!(&slot.tap, Some(Behavior::Action { action: Action::Weather { .. } }));
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_live_overlay) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -867,7 +903,7 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
-        if is_plugin {
+        if is_live_overlay {
             if let Some(path) = &look.icon {
                 face.icon = FaceIcon::File(path.clone());
             }
@@ -937,6 +973,39 @@ impl Engine {
                         face.title_pos = Some(TitlePos::Middle);
                         face.title_size = Some(48);
                     }
+                }
+            }
+            Some(Behavior::Action { action: Action::Weather { city, icons } }) => {
+                if let Some(w) = &self.weather {
+                    if let Some(path) = icons.get(&w.condition).filter(|p| !p.trim().is_empty()) {
+                        face.icon = FaceIcon::File(path.clone());
+                    }
+                    let temp = format!("{}°C", w.temp_c);
+                    let temp_num = w.temp_c.to_string();
+                    let humidity = w.humidity.map(|h| format!("{h}%")).unwrap_or_else(|| "--%".into());
+                    let feels = w.feels_c.map(|f| format!("{f}°C")).unwrap_or_else(|| temp.clone());
+                    if auto_title {
+                        face.title_plain = true;
+                        face.title_pos = face.title_pos.or(Some(TitlePos::Bottom));
+                        face.title = format!("{temp}\n{}\n{}", w.summary, w.city);
+                    } else {
+                        face.title = face
+                            .title
+                            .replace("{temp}", &temp)
+                            .replace("{temp_num}", &temp_num)
+                            .replace("{condition}", &w.summary)
+                            .replace("{summary}", &w.summary)
+                            .replace("{city}", &w.city)
+                            .replace("{humidity}", &humidity)
+                            .replace("{feels}", &feels)
+                            .replace("\\n", "\n")
+                            .replace("/n", "\n");
+                    }
+                } else if auto_title {
+                    face.title_plain = true;
+                    face.title_pos = face.title_pos.or(Some(TitlePos::Middle));
+                    let name = if city.trim().is_empty() { "Weather" } else { city.trim() };
+                    face.title = format!("…\n{name}");
                 }
             }
             // Discord voice keys: red while muted/deafened, green otherwise (once connected).

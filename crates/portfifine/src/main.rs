@@ -19,6 +19,7 @@ mod sound;
 mod spotify;
 mod storage;
 mod tray;
+mod weather;
 
 use std::thread;
 
