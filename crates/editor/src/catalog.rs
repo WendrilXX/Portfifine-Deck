@@ -144,6 +144,12 @@ pub fn entries() -> Vec<Entry> {
         tr("Entra num canal de voz escolhido"),
         Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
     ));
+    v.push(action(
+        System,
+        "Gmail (Unread)",
+        "Live unread counter (Atom feed + DPAPI-sealed Google App Password)",
+        Action::Gmail { email: String::new() },
+    ));
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }

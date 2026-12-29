@@ -107,6 +107,14 @@ pub struct Location {
     pub folder: Vec<usize>,
 }
 
+/// Live Gmail unread counter (Atom feed + DPAPI App Password).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GmailState {
+    pub unread: u32,
+    pub latest_subject: String,
+    pub configured: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum Input {
     KeyDown(usize),
@@ -117,6 +125,7 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    Gmail(GmailState),
     Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
@@ -271,6 +280,7 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    gmail: Option<GmailState>,
     discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -304,6 +314,7 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            gmail: None,
             discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -334,6 +345,13 @@ impl Engine {
     /// True when a visible key shows audio state (worth polling Windows for it).
     pub fn wants_audio(&self) -> bool {
         self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Audio { .. } })))
+    }
+
+    pub fn gmail_email(&self) -> Option<String> {
+        self.view().keys.iter().flatten().find_map(|s| match &s.tap {
+            Some(Behavior::Action { action: Action::Gmail { email } }) => Some(email.trim().to_string()),
+            _ => None,
+        })
     }
 
     /// Makes random multi-actions predictable in tests.
@@ -425,6 +443,12 @@ impl Engine {
             Input::Audio(state) => {
                 if self.audio != Some(state) {
                     self.audio = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::Gmail(state) => {
+                if self.gmail.as_ref() != Some(&state) {
+                    self.gmail = Some(state);
                     self.refresh(&mut out);
                 }
             }
@@ -838,7 +862,9 @@ impl Engine {
         // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
         // top of, or replace, the picture (usually the action's default icon).
         let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
-        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
+        let is_live_overlay = is_plugin
+            || matches!(&slot.tap, Some(Behavior::Action { action: Action::Gmail { .. } }));
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_live_overlay) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -867,7 +893,7 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
-        if is_plugin {
+        if is_live_overlay {
             if let Some(path) = &look.icon {
                 face.icon = FaceIcon::File(path.clone());
             }
@@ -936,6 +962,23 @@ impl Engine {
                         face.title = if ok { "✓".into() } else { "⚠".into() };
                         face.title_pos = Some(TitlePos::Middle);
                         face.title_size = Some(48);
+                    }
+                }
+            }
+            Some(Behavior::Action { action: Action::Gmail { .. } }) => {
+                if let Some(g) = &self.gmail {
+                    let count = g.unread.to_string();
+                    if auto_title {
+                        face.title_plain = true;
+                        face.title_pos = face.title_pos.or(Some(TitlePos::Bottom));
+                        face.title = if !g.configured { "Setup".into() } else { count };
+                    } else if face.title.contains('{') || face.title.contains("\\n") || face.title.contains("/n") {
+                        face.title = face
+                            .title
+                            .replace("{count}", &count)
+                            .replace("{subject}", &g.latest_subject)
+                            .replace("\\n", "\n")
+                            .replace("/n", "\n");
                     }
                 }
             }
