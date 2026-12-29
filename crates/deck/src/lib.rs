@@ -249,6 +249,9 @@ pub mod commands {
     pub fn wake() -> Vec<u8> {
         crt(b"DIS")
     }
+    pub fn sleep() -> Vec<u8> {
+        crt(b"HAN")
+    }
     pub fn brightness(percent: u8) -> Vec<u8> {
         crt(&[b'L', b'I', b'G', 0, 0, percent.min(100)])
     }
@@ -426,6 +429,22 @@ impl Deck {
 
     pub fn set_brightness(&self, percent: u8) -> Result<()> {
         self.write(&commands::brightness(percent))
+    }
+
+    pub fn sleep(&self) -> Result<()> {
+        self.write(&commands::brightness(0))?;
+        self.write(&commands::clear_all())?;
+        self.write(&commands::flush())?;
+        self.write(&commands::sleep())?;
+        if self.revision.supports_side_rgb() {
+            let _ = self.set_side_rgb([0, 0, 0]);
+        }
+        Ok(())
+    }
+
+    pub fn wake(&self, brightness: u8) -> Result<()> {
+        self.write(&commands::wake())?;
+        self.write(&commands::brightness(brightness))
     }
 
     /// Sets a persistent side RGB colour. Enter PC mode with two short rear-button presses.

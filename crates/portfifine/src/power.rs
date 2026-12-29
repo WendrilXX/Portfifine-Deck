@@ -10,7 +10,7 @@ use deckcore::Input;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, TranslateMessage,
-    HWND_MESSAGE, MSG, WM_POWERBROADCAST,
+    MSG, WM_POWERBROADCAST,
 };
 
 const PBT_APMSUSPEND: usize = 0x0004;
@@ -42,6 +42,14 @@ const GUID_CONSOLE_DISPLAY_STATE: Guid = Guid {
     data4: [0x8F, 0x24, 0xC2, 0x8D, 0x93, 0x6F, 0xDA, 0x47],
 };
 
+// {02731015-4510-4526-99E6-E5A17EBD1AEA}
+const GUID_MONITOR_POWER_ON: Guid = Guid {
+    data1: 0x0273_1015,
+    data2: 0x4510,
+    data3: 0x4526,
+    data4: [0x99, 0xE6, 0xE5, 0xA1, 0x7E, 0xBD, 0x1A, 0xEA],
+};
+
 #[repr(C)]
 struct WndClassW {
     style: u32,
@@ -60,6 +68,11 @@ struct WndClassW {
 extern "system" {
     fn RegisterClassW(wc: *const WndClassW) -> u16;
     fn RegisterPowerSettingNotification(recipient: HWND, guid: *const Guid, flags: u32) -> *mut c_void;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
 }
 
 static INPUTS: OnceLock<Sender<Input>> = OnceLock::new();
@@ -103,13 +116,14 @@ pub fn spawn(inputs: Sender<Input>) {
     thread::Builder::new()
         .name("display-power".into())
         .spawn(|| unsafe {
+            let h_instance = GetModuleHandleW(std::ptr::null());
             let class_name: Vec<u16> = "PortfifineDisplayPower\0".encode_utf16().collect();
             let wc = WndClassW {
                 style: 0,
                 lpfn_wnd_proc: Some(wnd_proc),
                 cb_cls_extra: 0,
                 cb_wnd_extra: 0,
-                h_instance: std::ptr::null_mut(),
+                h_instance,
                 h_icon: std::ptr::null_mut(),
                 h_cursor: std::ptr::null_mut(),
                 hbr_background: std::ptr::null_mut(),
@@ -117,6 +131,8 @@ pub fn spawn(inputs: Sender<Input>) {
                 lpsz_class_name: class_name.as_ptr(),
             };
             RegisterClassW(&wc);
+            // Must be a hidden top-level window (NOT HWND_MESSAGE): message-only windows do not
+            // receive WM_POWERBROADCAST notifications from Windows.
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -126,18 +142,22 @@ pub fn spawn(inputs: Sender<Input>) {
                 0,
                 0,
                 0,
-                HWND_MESSAGE,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
+                h_instance,
                 std::ptr::null(),
             );
             if hwnd.is_null() {
                 winsys::log::warn("display power watcher unavailable");
                 return;
             }
-            let _notify = RegisterPowerSettingNotification(hwnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+            let n1 = RegisterPowerSettingNotification(hwnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+            let n2 = RegisterPowerSettingNotification(hwnd, &GUID_MONITOR_POWER_ON, DEVICE_NOTIFY_WINDOW_HANDLE);
+            if n1.is_null() && n2.is_null() {
+                winsys::log::warn("RegisterPowerSettingNotification failed for display power watcher");
+            }
             let mut msg: MSG = std::mem::zeroed();
-            while GetMessageW(&mut msg, hwnd, 0, 0) > 0 {
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

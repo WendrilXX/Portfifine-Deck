@@ -461,7 +461,9 @@ impl Engine {
     fn wake(&mut self, now: Instant, out: &mut Vec<Output>) {
         self.asleep = false;
         self.last_activity = Some(now);
+        self.shown = vec![None; KEY_COUNT];
         out.push(Output::Brightness(self.lib.brightness));
+        self.refresh(out);
         out.push(Output::Changed);
     }
 
