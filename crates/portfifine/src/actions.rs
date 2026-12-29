@@ -137,6 +137,10 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
             ctx.discord.command(command.clone(), move |e| report(e));
             Ok(())
         }
+        Action::GHelper { command, hotkey, .. } => {
+            let keys = if hotkey.trim().is_empty() { command.default_hotkey() } else { hotkey.trim() };
+            win::send_chord(&parse_hotkey(keys)?)
+        }
     }
 }
 

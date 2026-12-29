@@ -3819,6 +3819,78 @@ impl DeckStudio {
                     .child(hint(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")))
                     .into_any_element()
             }
+            Action::GHelper { command, hotkey, off_icon } => {
+                let input = self.field(field, cx);
+                let cmd = *command;
+                let hk = hotkey.clone();
+                let current_name = off_icon
+                    .as_deref()
+                    .and_then(|p| std::path::Path::new(p).file_name())
+                    .map(|f| f.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Auto-dim".into());
+                let has_off = off_icon.is_some();
+                let set_pick = set.clone();
+                let hk_pick = hk.clone();
+                let pick_btn = button(SharedString::from(format!("gh-off-{field:?}")), current_name).on_click(
+                    cx.listener(move |_this, _: &ClickEvent, _, cx| {
+                        let paths = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some(tr("Usar imagem").into()),
+                        });
+                        let hk = hk_pick.clone();
+                        let set = set_pick.clone();
+                        cx.spawn(async move |this, cx| {
+                            if let Ok(Ok(Some(paths))) = paths.await {
+                                if let Some(path) = paths.into_iter().next() {
+                                    let _ = this.update(cx, |this, cx| {
+                                        if !is_image(&path) {
+                                            this.show_error(format!("{} não é uma imagem.", file_name(&path)), cx);
+                                            return;
+                                        }
+                                        set(
+                                            this,
+                                            Action::GHelper {
+                                                command: cmd,
+                                                hotkey: hk.clone(),
+                                                off_icon: Some(path.to_string_lossy().into_owned()),
+                                            },
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }
+                        })
+                        .detach();
+                    }),
+                );
+                let mut off_row = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Inactive icon (optional)"))
+                    .child(pick_btn);
+                if has_off {
+                    let set_clr = set.clone();
+                    off_row = off_row.child(
+                        button(SharedString::from(format!("gh-clr-{field:?}")), "×").on_click(
+                            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                set_clr(this, Action::GHelper { command: cmd, hotkey: hk.clone(), off_icon: None }, cx);
+                            }),
+                        ),
+                    );
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Hotkey configured in G-Helper"))
+                    .child(input)
+                    .child(off_row)
+                    .into_any_element()
+            }
             Action::Sound { volume, .. } => {
                 let current = *volume;
                 let input = self.field(field, cx);

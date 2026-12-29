@@ -8,6 +8,7 @@ mod actions;
 mod audio;
 mod device;
 mod discord;
+mod ghelper;
 mod hub;
 mod keyart;
 mod media;

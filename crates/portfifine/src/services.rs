@@ -93,12 +93,14 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
 
     let wants_now_playing = Arc::new(AtomicBool::new(engine.wants_now_playing()));
     let wants_audio = Arc::new(AtomicBool::new(engine.wants_audio()));
+    let wants_ghelper = Arc::new(AtomicBool::new(engine.wants_ghelper()));
 
     // Engine thread.
     {
         let run = executor.sender();
         let wants = wants_now_playing.clone();
         let wants_audio = wants_audio.clone();
+        let wants_ghelper = wants_ghelper.clone();
         let hub = hub.clone();
         thread::Builder::new()
             .name("engine".into())
@@ -166,6 +168,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                     }
                     wants.store(engine.wants_now_playing(), Ordering::Relaxed);
                     wants_audio.store(engine.wants_audio(), Ordering::Relaxed);
+                    wants_ghelper.store(engine.wants_ghelper(), Ordering::Relaxed);
                 };
                 dispatch(&engine, startup);
                 let mut last_tick = Instant::now();
@@ -193,6 +196,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     spawn_fifine_watcher(hub.clone(), in_tx.clone());
     spawn_now_playing(spotify, in_tx.clone(), wants_now_playing);
     spawn_audio_watcher(in_tx.clone(), wants_audio);
+    spawn_ghelper_watcher(in_tx.clone(), wants_ghelper);
 
     (in_tx, host)
 }
@@ -337,4 +341,29 @@ fn spawn_now_playing(spotify: Arc<Mutex<Option<Spotify>>>, inputs: Sender<Input>
             }
         })
         .expect("spawning now-playing thread");
+}
+
+fn spawn_ghelper_watcher(inputs: Sender<Input>, wanted: Arc<AtomicBool>) {
+    thread::Builder::new()
+        .name("ghelper-watch".into())
+        .spawn(move || {
+            let mut last = None;
+            loop {
+                if wanted.load(Ordering::Relaxed) {
+                    let state = crate::ghelper::read_state();
+                    if let Some(s) = state {
+                        if last != Some(s) {
+                            last = Some(s);
+                            if inputs.send(Input::GHelper(s)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                } else {
+                    last = None;
+                }
+                thread::sleep(Duration::from_millis(600));
+            }
+        })
+        .expect("spawning ghelper watcher");
 }
