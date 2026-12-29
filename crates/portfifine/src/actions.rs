@@ -137,6 +137,10 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
             ctx.discord.command(command.clone(), move |e| report(e));
             Ok(())
         }
+        Action::PowerToys { command, .. } => match command {
+            deckcore::PowerToysCommand::Awake => crate::powertoys::toggle_awake().map(|_| ()),
+            other => win::send_chord(&parse_hotkey(other.default_hotkey())?),
+        },
     }
 }
 

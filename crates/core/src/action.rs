@@ -61,6 +61,12 @@ pub enum Action {
     CloseApp { exe: String },
     /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
     Discord { command: crate::discord::DiscordCommand },
+    /// Native Microsoft PowerToys control (Awake live state + shortcuts).
+    PowerToys {
+        command: PowerToysCommand,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        off_icon: Option<String>,
+    },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -81,6 +87,54 @@ fn empty_settings() -> String {
 
 fn full_volume() -> u8 {
     100
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerToysCommand {
+    Awake,
+    AlwaysOnTop,
+    ColorPicker,
+    TextExtractor,
+    FancyZones,
+    ScreenRuler,
+    PastePlain,
+}
+
+impl PowerToysCommand {
+    pub const ALL: [PowerToysCommand; 7] = [
+        PowerToysCommand::Awake,
+        PowerToysCommand::AlwaysOnTop,
+        PowerToysCommand::ColorPicker,
+        PowerToysCommand::TextExtractor,
+        PowerToysCommand::FancyZones,
+        PowerToysCommand::ScreenRuler,
+        PowerToysCommand::PastePlain,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PowerToysCommand::Awake => "Awake",
+            PowerToysCommand::AlwaysOnTop => "Always on Top",
+            PowerToysCommand::ColorPicker => "Color Picker",
+            PowerToysCommand::TextExtractor => "Text Extractor",
+            PowerToysCommand::FancyZones => "FancyZones",
+            PowerToysCommand::ScreenRuler => "Screen Ruler",
+            PowerToysCommand::PastePlain => "Paste Plain",
+        }
+    }
+
+    pub fn default_hotkey(self) -> &'static str {
+        match self {
+            PowerToysCommand::Awake => "",
+            PowerToysCommand::AlwaysOnTop => "win+ctrl+t",
+            PowerToysCommand::ColorPicker => "win+shift+c",
+            PowerToysCommand::TextExtractor => "win+shift+t",
+            PowerToysCommand::FancyZones => "win+shift+`",
+            PowerToysCommand::ScreenRuler => "win+shift+m",
+            PowerToysCommand::PastePlain => "win+ctrl+alt+v",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -223,6 +277,7 @@ impl Action {
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
             Action::Discord { command } => command.label().into(),
+            Action::PowerToys { command, .. } => command.label().into(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])

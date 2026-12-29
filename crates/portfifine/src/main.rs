@@ -14,6 +14,7 @@ mod media;
 mod host;
 mod obs;
 mod plugins;
+mod powertoys;
 mod services;
 mod sound;
 mod spotify;

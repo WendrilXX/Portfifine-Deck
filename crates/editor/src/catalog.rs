@@ -1,6 +1,6 @@
 //! The action library shown on the right: what can be dragged onto a key.
 
-use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
+use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, PowerToysCommand, SpotifyCommand, Step, SystemCommand};
 use deckcore::i18n::tr;
 
 
@@ -12,13 +12,14 @@ pub enum Category {
     Spotify,
     Obs,
     Discord,
+    PowerToys,
     Deck,
     Mouse,
     Advanced,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::Deck,
         Category::System,
         Category::Audio,
@@ -26,6 +27,7 @@ impl Category {
         Category::Spotify,
         Category::Obs,
         Category::Discord,
+        Category::PowerToys,
         Category::Mouse,
         Category::Advanced,
     ];
@@ -36,6 +38,7 @@ impl Category {
             Category::Audio => tr("Áudio"),
             Category::Obs => tr("OBS Studio"),
             Category::Discord => "Discord",
+            Category::PowerToys => "PowerToys",
             Category::Mouse => tr("Mouse"),
             Category::Media => tr("Mídia do Windows"),
             Category::Spotify => tr("Spotify"),
@@ -51,6 +54,7 @@ impl Category {
             Category::Audio => "volume",
             Category::Obs => "record",
             Category::Discord => "headphones",
+            Category::PowerToys => "settings",
             Category::Mouse => "mouse",
             Category::Media => "play",
             Category::Spotify => "music",
@@ -144,6 +148,18 @@ pub fn entries() -> Vec<Entry> {
         tr("Entra num canal de voz escolhido"),
         Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
     ));
+    for command in PowerToysCommand::ALL {
+        let description = match command {
+            PowerToysCommand::Awake => "Native Keep Screen On toggle with live ON/OFF state",
+            PowerToysCommand::AlwaysOnTop => "Pin the focused window always on top (Win+Ctrl+T)",
+            PowerToysCommand::ColorPicker => "PowerToys Color Picker (Win+Shift+C)",
+            PowerToysCommand::TextExtractor => "PowerToys OCR Text Extractor (Win+Shift+T)",
+            PowerToysCommand::FancyZones => "FancyZones layout editor (Win+Shift+`)",
+            PowerToysCommand::ScreenRuler => "PowerToys Screen Ruler (Win+Shift+M)",
+            PowerToysCommand::PastePlain => "Paste as plain text (Win+Ctrl+Alt+V)",
+        };
+        v.push(action(PowerToys, command.label(), description, Action::PowerToys { command, off_icon: None }));
+    }
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }

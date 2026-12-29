@@ -77,6 +77,7 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         .border_2()
         .border_color(rgb(border))
         .when(state.held, |d| d.opacity(0.7))
+        .when(face.inactive, |d| d.opacity(0.4))
         .when(state.selected, |d| d.shadow_lg());
 
     if let Some(p) = picture {

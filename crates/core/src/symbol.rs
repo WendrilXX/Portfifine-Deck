@@ -122,6 +122,7 @@ pub fn action_symbol(action: &Action) -> Option<(&'static str, u32)> {
             },
             DISCORD,
         ),
+        Action::PowerToys { .. } => ("settings", SYSTEM),
         Action::Plugin { .. } => return None,
     })
 }
