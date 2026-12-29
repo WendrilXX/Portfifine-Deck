@@ -137,6 +137,8 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
             ctx.discord.command(command.clone(), move |e| report(e));
             Ok(())
         }
+        Action::Herdr { scope } => crate::ai_agents::focus_herdr_agent(*scope),
+        Action::AiUsage { .. } => Ok(()),
     }
 }
 

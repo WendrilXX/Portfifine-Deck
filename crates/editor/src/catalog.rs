@@ -1,6 +1,6 @@
 //! The action library shown on the right: what can be dragged onto a key.
 
-use deckcore::{Action, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
+use deckcore::{Action, AiProvider, AudioCommand, Behavior, DiscordCommand, MediaKey, MouseAction, MultiMode, Nav, ObsCommand, Page, SpotifyCommand, Step, SystemCommand};
 use deckcore::i18n::tr;
 
 
@@ -12,13 +12,14 @@ pub enum Category {
     Spotify,
     Obs,
     Discord,
+    Ai,
     Deck,
     Mouse,
     Advanced,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::Deck,
         Category::System,
         Category::Audio,
@@ -26,6 +27,7 @@ impl Category {
         Category::Spotify,
         Category::Obs,
         Category::Discord,
+        Category::Ai,
         Category::Mouse,
         Category::Advanced,
     ];
@@ -36,6 +38,7 @@ impl Category {
             Category::Audio => tr("Áudio"),
             Category::Obs => tr("OBS Studio"),
             Category::Discord => "Discord",
+            Category::Ai => "AI / Agents",
             Category::Mouse => tr("Mouse"),
             Category::Media => tr("Mídia do Windows"),
             Category::Spotify => tr("Spotify"),
@@ -51,6 +54,7 @@ impl Category {
             Category::Audio => "volume",
             Category::Obs => "record",
             Category::Discord => "headphones",
+            Category::Ai => "zap",
             Category::Mouse => "mouse",
             Category::Media => "play",
             Category::Spotify => "music",
@@ -144,6 +148,20 @@ pub fn entries() -> Vec<Entry> {
         tr("Entra num canal de voz escolhido"),
         Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
     ));
+    v.push(action(
+        Ai,
+        "Herdr (Agents)",
+        "Live Herdr agent status (Windows + WSL without waking WSL) and WezTerm tab focus",
+        Action::Herdr { scope: deckcore::HerdrScope::All },
+    ));
+    for provider in AiProvider::ALL {
+        let description = match provider {
+            AiProvider::AgyGemini => "Remaining Gemini quota in Antigravity (5h & weekly)",
+            AiProvider::AgyClaude => "Remaining Claude/GPT quota in Antigravity (5h & weekly)",
+            AiProvider::ClaudeCode => "Remaining Claude Code quota in WSL (only when WSL is running)",
+        };
+        v.push(action(Ai, provider.label(), description, Action::AiUsage { provider }));
+    }
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }

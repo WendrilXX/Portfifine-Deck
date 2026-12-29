@@ -61,6 +61,16 @@ pub enum Action {
     CloseApp { exe: String },
     /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
     Discord { command: crate::discord::DiscordCommand },
+    /// Native Herdr live agent status (Windows + WSL); tap focuses blocked/done agent.
+    Herdr {
+        #[serde(default)]
+        scope: HerdrScope,
+    },
+    /// Native AI quota monitor (AGY via `agy usage`, Claude Code via WSL when running).
+    AiUsage {
+        #[serde(default)]
+        provider: AiProvider,
+    },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -81,6 +91,48 @@ fn empty_settings() -> String {
 
 fn full_volume() -> u8 {
     100
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProvider {
+    #[default]
+    AgyGemini,
+    AgyClaude,
+    ClaudeCode,
+}
+
+impl AiProvider {
+    pub const ALL: [AiProvider; 3] = [AiProvider::AgyGemini, AiProvider::AgyClaude, AiProvider::ClaudeCode];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AiProvider::AgyGemini => "AGY Gemini",
+            AiProvider::AgyClaude => "AGY Claude/GPT",
+            AiProvider::ClaudeCode => "Claude Code",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HerdrScope {
+    #[default]
+    All,
+    Windows,
+    Wsl,
+}
+
+impl HerdrScope {
+    pub const ALL: [HerdrScope; 3] = [HerdrScope::All, HerdrScope::Windows, HerdrScope::Wsl];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HerdrScope::All => "Win + WSL",
+            HerdrScope::Windows => "Windows",
+            HerdrScope::Wsl => "WSL",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -223,6 +275,8 @@ impl Action {
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
             Action::Discord { command } => command.label().into(),
+            Action::Herdr { scope } => format!("Herdr ({})", scope.label()),
+            Action::AiUsage { provider } => provider.label().into(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])

@@ -93,12 +93,18 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
 
     let wants_now_playing = Arc::new(AtomicBool::new(engine.wants_now_playing()));
     let wants_audio = Arc::new(AtomicBool::new(engine.wants_audio()));
+    let wants_herdr = Arc::new(AtomicBool::new(engine.wants_herdr()));
+    let wants_agy_usage = Arc::new(AtomicBool::new(engine.wants_agy_usage()));
+    let wants_claude_usage = Arc::new(AtomicBool::new(engine.wants_claude_usage()));
 
     // Engine thread.
     {
         let run = executor.sender();
         let wants = wants_now_playing.clone();
         let wants_audio = wants_audio.clone();
+        let wants_herdr = wants_herdr.clone();
+        let wants_agy_usage = wants_agy_usage.clone();
+        let wants_claude_usage = wants_claude_usage.clone();
         let hub = hub.clone();
         thread::Builder::new()
             .name("engine".into())
@@ -166,6 +172,9 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                     }
                     wants.store(engine.wants_now_playing(), Ordering::Relaxed);
                     wants_audio.store(engine.wants_audio(), Ordering::Relaxed);
+                    wants_herdr.store(engine.wants_herdr(), Ordering::Relaxed);
+                    wants_agy_usage.store(engine.wants_agy_usage(), Ordering::Relaxed);
+                    wants_claude_usage.store(engine.wants_claude_usage(), Ordering::Relaxed);
                 };
                 dispatch(&engine, startup);
                 let mut last_tick = Instant::now();
@@ -193,6 +202,8 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     spawn_fifine_watcher(hub.clone(), in_tx.clone());
     spawn_now_playing(spotify, in_tx.clone(), wants_now_playing);
     spawn_audio_watcher(in_tx.clone(), wants_audio);
+    spawn_herdr_watcher(in_tx.clone(), wants_herdr);
+    spawn_ai_usage_watcher(in_tx.clone(), wants_agy_usage, wants_claude_usage);
 
     (in_tx, host)
 }
@@ -337,4 +348,60 @@ fn spawn_now_playing(spotify: Arc<Mutex<Option<Spotify>>>, inputs: Sender<Input>
             }
         })
         .expect("spawning now-playing thread");
+}
+
+fn spawn_herdr_watcher(inputs: Sender<Input>, wanted: Arc<AtomicBool>) {
+    thread::Builder::new()
+        .name("herdr-watch".into())
+        .spawn(move || {
+            let mut last = None;
+            loop {
+                if wanted.load(Ordering::Relaxed) {
+                    let state = crate::ai_agents::read_herdr();
+                    if last != Some(state) {
+                        last = Some(state);
+                        if inputs.send(Input::Herdr(state)).is_err() {
+                            return;
+                        }
+                    }
+                } else {
+                    last = None;
+                }
+                thread::sleep(Duration::from_secs(3));
+            }
+        })
+        .expect("spawning herdr watcher");
+}
+
+fn spawn_ai_usage_watcher(inputs: Sender<Input>, want_agy: Arc<AtomicBool>, want_claude: Arc<AtomicBool>) {
+    thread::Builder::new()
+        .name("ai-usage-watch".into())
+        .spawn(move || {
+            let mut last_agy_fetch: Option<Instant> = None;
+            let mut last_claude_fetch: Option<Instant> = None;
+            let mut state = deckcore::AiUsageState::default();
+            loop {
+                let agy_visible = want_agy.load(Ordering::Relaxed);
+                let claude_visible = want_claude.load(Ordering::Relaxed);
+                let fetch_agy = agy_visible && last_agy_fetch.is_none_or(|t| t.elapsed() >= Duration::from_secs(180));
+                let fetch_claude = claude_visible && last_claude_fetch.is_none_or(|t| t.elapsed() >= Duration::from_secs(180));
+                if fetch_agy || fetch_claude {
+                    let next = crate::ai_agents::read_ai_usage(fetch_agy, fetch_claude, state);
+                    if fetch_agy {
+                        last_agy_fetch = Some(Instant::now());
+                    }
+                    if fetch_claude {
+                        last_claude_fetch = Some(Instant::now());
+                    }
+                    if next != state {
+                        state = next;
+                        if inputs.send(Input::AiUsage(state)).is_err() {
+                            return;
+                        }
+                    }
+                }
+                thread::sleep(Duration::from_secs(2));
+            }
+        })
+        .expect("spawning ai-usage watcher");
 }

@@ -122,6 +122,8 @@ pub fn action_symbol(action: &Action) -> Option<(&'static str, u32)> {
             },
             DISCORD,
         ),
+        Action::Herdr { .. } => ("activity", SYSTEM),
+        Action::AiUsage { .. } => ("zap", SYSTEM),
         Action::Plugin { .. } => return None,
     })
 }
