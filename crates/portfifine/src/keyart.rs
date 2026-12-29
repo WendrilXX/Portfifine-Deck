@@ -355,7 +355,8 @@ fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool, shade: bool) {
         }
         TitlePos::Top | TitlePos::Bottom => {
             let px = face.title_size.map(|v| v as f32).unwrap_or(s(13.0));
-            let band = ((px * 1.55).round() as u32).clamp(su(14), K / 2);
+            let line_count = face.title.split('\n').count().max(1) as f32;
+            let band = ((px * (1.25 * line_count + 0.30)).round() as u32).clamp(su(14), (K * 2) / 3);
             let y0 = if pos == TitlePos::Top { 0 } else { K - band };
             if shade && !face.title_plain {
                 for y in y0..y0 + band {
@@ -371,21 +372,23 @@ fn title(img: &mut RgbImage, face: &KeyFace, over_picture: bool, shade: bool) {
     }
 }
 
-/// Draws text centred horizontally at `center_y`, shrinking it to fit the key width.
-/// `outline` adds a dark edge so text stays readable over pictures.
+/// Draws single- or multi-line (`\n`) text centred horizontally at `center_y`, shrinking it to fit
+/// the key width and height. `outline` adds a dark edge so text stays readable over pictures.
 fn draw_text(img: &mut RgbImage, label: &str, center_y: f32, start_px: f32, color: u32, outline: bool) {
     let Some(font) = font() else { return };
     if label.is_empty() {
         return;
     }
+    let lines: Vec<&str> = label.split('\n').collect();
     let size = K as f32;
     let max_w = size * 0.86;
-    let layout = |px: f32| {
+    let max_h = size * 0.86;
+    let layout_line = |text: &str, px: f32| {
         let sf = font.as_scaled(PxScale::from(px));
         let mut x = 0.0;
         let mut glyphs = Vec::new();
         let mut prev = None;
-        for ch in label.chars() {
+        for ch in text.chars() {
             let id = sf.glyph_id(ch);
             if let Some(p) = prev {
                 x += sf.kern(p, id);
@@ -396,36 +399,53 @@ fn draw_text(img: &mut RgbImage, label: &str, center_y: f32, start_px: f32, colo
         }
         (glyphs, x, sf.ascent() - sf.descent())
     };
+    let layout_all = |px: f32| {
+        let mut items = Vec::with_capacity(lines.len());
+        let mut max_line_w: f32 = 0.0;
+        let mut line_h: f32 = 0.0;
+        for line in &lines {
+            let (glyphs, w, h) = layout_line(line, px);
+            max_line_w = max_line_w.max(w);
+            line_h = line_h.max(h);
+            items.push((glyphs, w));
+        }
+        let step = line_h * 1.15;
+        let total_h = if lines.len() <= 1 { line_h } else { line_h + step * (lines.len() - 1) as f32 };
+        (items, max_line_w, line_h, step, total_h)
+    };
     let mut px = start_px;
-    let (mut glyphs, mut width, mut height) = layout(px);
-    while width > max_w && px > s(9.0) {
+    let (mut laid, mut width, mut _line_h, mut step, mut total_h) = layout_all(px);
+    while (width > max_w || total_h > max_h) && px > s(8.0) {
         px -= 1.0;
-        (glyphs, width, height) = layout(px);
+        (laid, width, _line_h, step, total_h) = layout_all(px);
     }
-    let off_x = ((size - width) / 2.0).max(size * 0.07);
-    let off_y = center_y - height / 2.0;
+    let top_y = center_y - total_h / 2.0;
     let fill = rgb(color).0;
     let passes: &[(i32, i32, [u8; 3])] = if outline {
         &[(-1, 0, [0, 0, 0]), (1, 0, [0, 0, 0]), (0, -1, [0, 0, 0]), (0, 1, [0, 0, 0]), (0, 0, [255, 255, 255])]
     } else {
         &[(0, 0, [255, 255, 255])]
     };
-    for &(dx, dy, shade) in passes {
-        let ink = if (dx, dy) == (0, 0) { fill } else { shade };
-        for g in glyphs.iter().cloned() {
-            let Some(outlined) = font.outline_glyph(g) else { continue };
-            let b = outlined.px_bounds();
-            outlined.draw(|gx, gy, cov| {
-                let x = (off_x + b.min.x) as i32 + gx as i32 + dx;
-                let y = (off_y + b.min.y) as i32 + gy as i32 + dy;
-                if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 {
-                    return;
-                }
-                let p = img.get_pixel_mut(x as u32, y as u32);
-                for c in 0..3 {
-                    p.0[c] = (p.0[c] as f32 * (1.0 - cov) + ink[c] as f32 * cov) as u8;
-                }
-            });
+    for (idx, (glyphs, line_w)) in laid.iter().enumerate() {
+        let off_x = ((size - *line_w) / 2.0).max(size * 0.07);
+        let off_y = top_y + idx as f32 * step;
+        for &(dx, dy, shade) in passes {
+            let ink = if (dx, dy) == (0, 0) { fill } else { shade };
+            for g in glyphs.iter().cloned() {
+                let Some(outlined) = font.outline_glyph(g) else { continue };
+                let b = outlined.px_bounds();
+                outlined.draw(|gx, gy, cov| {
+                    let x = (off_x + b.min.x) as i32 + gx as i32 + dx;
+                    let y = (off_y + b.min.y) as i32 + gy as i32 + dy;
+                    if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 {
+                        return;
+                    }
+                    let p = img.get_pixel_mut(x as u32, y as u32);
+                    for c in 0..3 {
+                        p.0[c] = (p.0[c] as f32 * (1.0 - cov) + ink[c] as f32 * cov) as u8;
+                    }
+                });
+            }
         }
     }
 }

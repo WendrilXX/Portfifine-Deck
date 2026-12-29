@@ -85,7 +85,17 @@ fn run_steps(steps: &[Step], ctx: &Ctx) {
 
 fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
     match action {
-        Action::Hotkey { keys } => win::send_chord(&parse_hotkey(keys)?),
+        Action::Hotkey { keys } => {
+            let norm: Vec<String> = keys.split('+').map(|p| p.trim().to_ascii_lowercase()).filter(|p| !p.is_empty()).collect();
+            let is_win_l = norm.len() == 2
+                && norm.iter().any(|p| matches!(p.as_str(), "win" | "windows" | "super" | "meta"))
+                && norm.iter().any(|p| p == "l");
+            if is_win_l {
+                win::lock()
+            } else {
+                win::send_chord(&parse_hotkey(keys)?)
+            }
+        }
         Action::Media { key } => media_key(*key),
         Action::Open { target, args } => {
             if target.trim().is_empty() {
@@ -160,13 +170,10 @@ fn system(command: SystemCommand) -> Result<(), String> {
 /// volume to the audio device. Simulated keys are only the fallback, because the focused window
 /// gets them first and games keep them.
 fn media_key(key: MediaKey) -> Result<(), String> {
-    use deckcore::AudioCommand;
-    // Windows' own volume keys move 2 % at a time.
-    match key {
-        MediaKey::VolumeUp => return crate::audio::run(AudioCommand::VolumeUp, Some(2)),
-        MediaKey::VolumeDown => return crate::audio::run(AudioCommand::VolumeDown, Some(2)),
-        MediaKey::Mute => return crate::audio::run(AudioCommand::ToggleMute, None),
-        _ => {}
+    // Volume keys go through SendInput (VK_VOLUME_*) so Windows shows its native volume OSD
+    // slider, matching the laptop's physical volume keys.
+    if matches!(key, MediaKey::VolumeUp | MediaKey::VolumeDown | MediaKey::Mute) {
+        return win::send_chord(&[media_vkey(key)]);
     }
     match crate::media::control(key) {
         Ok(true) => Ok(()),
@@ -235,12 +242,30 @@ mod win {
         (unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC_EX) } & 0xff) as u16
     }
 
-    /// Presses every key in order, then releases them in reverse order.
+    /// Presses every key in order, holds briefly so global hooks (PowerToys, ShareX, G-Helper,
+    /// RegisterHotKey) see the modifier state, then releases them in reverse order.
     pub fn send_chord(keys: &[VKey]) -> Result<(), String> {
         let flag = |k: &VKey| if k.extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
-        let mut inputs: Vec<INPUT> = keys.iter().map(|k| key_input(k.vk, scan_code(k.vk), flag(k))).collect();
-        inputs.extend(keys.iter().rev().map(|k| key_input(k.vk, scan_code(k.vk), flag(k) | KEYEVENTF_KEYUP)));
-        send(&inputs)
+        if keys.len() > 1 {
+            let (mods, last) = keys.split_at(keys.len() - 1);
+            let mod_downs: Vec<INPUT> = mods.iter().map(|k| key_input(k.vk, scan_code(k.vk), flag(k))).collect();
+            let key_down = [key_input(last[0].vk, scan_code(last[0].vk), flag(&last[0]))];
+            let key_up = [key_input(last[0].vk, scan_code(last[0].vk), flag(&last[0]) | KEYEVENTF_KEYUP)];
+            let mod_ups: Vec<INPUT> = mods.iter().rev().map(|k| key_input(k.vk, scan_code(k.vk), flag(k) | KEYEVENTF_KEYUP)).collect();
+            send(&mod_downs)?;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            send(&key_down)?;
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            send(&key_up)?;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            send(&mod_ups)
+        } else {
+            let downs: Vec<INPUT> = keys.iter().map(|k| key_input(k.vk, scan_code(k.vk), flag(k))).collect();
+            let ups: Vec<INPUT> = keys.iter().rev().map(|k| key_input(k.vk, scan_code(k.vk), flag(k) | KEYEVENTF_KEYUP)).collect();
+            send(&downs)?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            send(&ups)
+        }
     }
 
     pub fn type_text(text: &str) -> Result<(), String> {

@@ -79,25 +79,67 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         .when(state.held, |d| d.opacity(0.7))
         .when(state.selected, |d| d.shadow_lg());
 
+    let title_px = |default_px: f32| -> f32 {
+        // Physical deck renders at 128 px with ab_glyph PxScale; scale to editor's 104 px tile
+        // and shrink wide/tall multiline text to match keyart.rs's 86% box fit.
+        let mut sz = face
+            .title_size
+            .map(|s| (s as f32 * (SIZE / 128.0) * 0.82).clamp(7.0, 36.0))
+            .unwrap_or(default_px);
+        let max_chars = face.title.split('\n').map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f32;
+        let lines = face.title.split('\n').count().max(1) as f32;
+        let max_w = SIZE * 0.82;
+        let max_h = SIZE * 0.80;
+        let est_w = max_chars * sz * 0.58;
+        if est_w > max_w {
+            sz *= max_w / est_w;
+        }
+        let est_h = lines * sz * 1.18;
+        if est_h > max_h {
+            sz *= max_h / est_h;
+        }
+        sz.clamp(7.0, 36.0)
+    };
+    let title_lines = |default_px: f32| -> Div {
+        let sz = title_px(default_px);
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .text_size(px(sz))
+            .line_height(px(sz * 1.15))
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_center()
+            .text_color(title_color);
+        for line in face.title.split('\n') {
+            col = col.child(div().child(line.to_string()));
+        }
+        col
+    };
+
     if let Some(p) = picture {
         key = key.child(div().absolute().inset_0().child(p));
         if !face.title.is_empty() {
+            let default_px = if matches!(face.title_pos, Some(TitlePos::Middle)) { 12.0 } else { 9.0 };
             let band = div()
-                .absolute()
-                .left_0()
-                .right_0()
+                .w_full()
                 .px_1()
                 .py_0p5()
                 .when(!face.title_plain, |d| d.bg(gpui::rgba(0x000000c0)))
-                .text_xs()
-                .text_center()
-                .text_color(title_color)
                 .overflow_hidden()
-                .child(face.title.clone());
+                .child(title_lines(default_px));
+            let overlay = div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(band);
             key = key.child(match face.title_pos {
-                Some(TitlePos::Top) => band.top_0(),
-                Some(TitlePos::Middle) => band.top(px(SIZE / 2.0 - 10.0)),
-                _ => band.bottom_0(),
+                Some(TitlePos::Top) => overlay.justify_start(),
+                Some(TitlePos::Middle) => overlay.justify_center(),
+                _ => overlay.justify_end(),
             });
         }
         return key;
@@ -112,16 +154,7 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
             .text_color(rgb(tint));
         let mut body = div().size_full().flex().flex_col().items_center().justify_center().gap_1p5().px_1().child(icon);
         if has_title {
-            body = body.child(
-                div()
-                    .w_full()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_center()
-                    .text_color(title_color)
-                    .truncate()
-                    .child(face.title.clone()),
-            );
+            body = body.child(div().w_full().overflow_hidden().child(title_lines(11.5)));
         }
         key = key.child(body);
         if slot.is_some_and(|s| s.hold.is_some()) {
@@ -137,14 +170,7 @@ pub fn keycap(face: &KeyFace, slot: Option<&KeySlot>, index: usize, state: KeySt
         _ => body.justify_center(),
     };
     if !face.title.is_empty() {
-        body = body.child(
-            div()
-                .text_base()
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_center()
-                .text_color(title_color)
-                .child(face.title.clone()),
-        );
+        body = body.child(title_lines(16.0));
     }
     match slot.and_then(|s| s.tap.as_ref()) {
         Some(b) => {
