@@ -122,6 +122,8 @@ pub enum Input {
     Plugin(PluginUpdate),
     /// The deck reconnected: every face must be sent again.
     DeviceReset,
+    /// The Windows display turned on (`true`) or off / suspended (`false`).
+    DisplayPower(bool),
     Edit(Edit),
 }
 
@@ -134,6 +136,7 @@ pub enum Edit {
     SetRgbSync(bool),
     /// Minutes without use before the screens turn off (0 = never).
     SetSleep(u32),
+    SetSleepWithDisplay(bool),
     SetLanguage(crate::i18n::Language),
     SetObs(ObsSettings),
     /// Turn the deck: 0, 90, 180 or 270 degrees clockwise.
@@ -439,6 +442,17 @@ impl Engine {
                 out.push(Output::Brightness(if self.asleep { 0 } else { self.lib.brightness }));
                 self.refresh(&mut out);
             }
+            Input::DisplayPower(on) => {
+                if on {
+                    if self.asleep {
+                        self.wake(now, &mut out);
+                    }
+                } else if self.lib.sleep_with_display && !self.asleep {
+                    self.asleep = true;
+                    out.push(Output::Brightness(0));
+                    out.push(Output::Changed);
+                }
+            }
             Input::Edit(edit) => self.edit(edit, &mut out),
         }
         out
@@ -447,7 +461,9 @@ impl Engine {
     fn wake(&mut self, now: Instant, out: &mut Vec<Output>) {
         self.asleep = false;
         self.last_activity = Some(now);
+        self.shown = vec![None; KEY_COUNT];
         out.push(Output::Brightness(self.lib.brightness));
+        self.refresh(out);
         out.push(Output::Changed);
     }
 
@@ -1151,6 +1167,13 @@ impl Engine {
                 out.push(Output::RgbSync(enabled));
             }
             Edit::SetSleep(minutes) => self.lib.sleep_minutes = minutes,
+            Edit::SetSleepWithDisplay(enabled) => {
+                self.lib.sleep_with_display = enabled;
+                if !enabled && self.asleep {
+                    self.asleep = false;
+                    out.push(Output::Brightness(self.lib.brightness));
+                }
+            }
             Edit::SetLanguage(language) => {
                 self.lib.language = language;
                 crate::i18n::apply(language);

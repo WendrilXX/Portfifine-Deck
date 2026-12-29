@@ -193,6 +193,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     spawn_fifine_watcher(hub.clone(), in_tx.clone());
     spawn_now_playing(spotify, in_tx.clone(), wants_now_playing);
     spawn_audio_watcher(in_tx.clone(), wants_audio);
+    crate::power::spawn(in_tx.clone());
 
     (in_tx, host)
 }

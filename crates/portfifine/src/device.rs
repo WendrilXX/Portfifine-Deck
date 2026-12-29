@@ -216,8 +216,19 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                             faces.insert(k, face);
                         }
                         Ok(Command::Brightness(b)) => {
+                            let prev = brightness;
                             brightness = b;
-                            deck.set_brightness(b)?;
+                            if b == 0 && prev > 0 {
+                                deck.sleep()?;
+                            } else if b > 0 && prev == 0 {
+                                deck.wake(b)?;
+                                if sync_rgb {
+                                    let _ = rgb.configure(false);
+                                    let _ = rgb.configure(true);
+                                }
+                            } else {
+                                deck.set_brightness(b)?;
+                            }
                         }
                         Ok(Command::RgbSync(enabled)) => {
                             sync_rgb = enabled;
@@ -245,23 +256,25 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                 }
                 let turn = layout::image_turn(rotation);
                 let mut dirty = false;
-                for (k, face) in &faces {
-                    let physical = layout::to_physical(rotation, *k);
-                    generations[physical] += 1;
-                    animations[physical] = None;
-                    let jpeg =
-                        encode_key_image_for_revision(&keyart::render(face), STILL_QUALITY, turn, deck.revision())?;
-                    deck.set_key_jpeg(KeyPos::from_index(physical), &jpeg)?;
-                    dirty = true;
-                    if is_animated(face) {
-                        spawn_builder(
-                            face.clone(),
-                            physical,
-                            generations[physical],
-                            turn,
-                            deck.revision(),
-                            built_tx.clone(),
-                        );
+                if brightness > 0 {
+                    for (k, face) in &faces {
+                        let physical = layout::to_physical(rotation, *k);
+                        generations[physical] += 1;
+                        animations[physical] = None;
+                        let jpeg =
+                            encode_key_image_for_revision(&keyart::render(face), STILL_QUALITY, turn, deck.revision())?;
+                        deck.set_key_jpeg(KeyPos::from_index(physical), &jpeg)?;
+                        dirty = true;
+                        if is_animated(face) {
+                            spawn_builder(
+                                face.clone(),
+                                physical,
+                                generations[physical],
+                                turn,
+                                deck.revision(),
+                                built_tx.clone(),
+                            );
+                        }
                     }
                 }
 
@@ -297,12 +310,14 @@ fn run(commands: Receiver<Command>, on_signal: impl Fn(Signal), watchdog: impl F
                     deck.flush()?;
                 }
 
-                // Keep RGB outside the entire LCD batch; it never adds image commits or pauses.
-                rgb.update(|color| deck.set_side_rgb(color))?;
+                if brightness > 0 {
+                    // Keep RGB outside the entire LCD batch; it never adds image commits or pauses.
+                    rgb.update(|color| deck.set_side_rgb(color))?;
 
-                if last_ka.elapsed() >= KEEP_ALIVE_EVERY {
-                    deck.keep_alive()?;
-                    last_ka = Instant::now();
+                    if last_ka.elapsed() >= KEEP_ALIVE_EVERY {
+                        deck.keep_alive()?;
+                        last_ka = Instant::now();
+                    }
                 }
             }
         })();

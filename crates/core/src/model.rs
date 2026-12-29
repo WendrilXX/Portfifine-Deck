@@ -238,6 +238,9 @@ pub struct Library {
     /// Turn the screens off after this many minutes without use (0 = never).
     #[serde(default)]
     pub sleep_minutes: u32,
+    /// Turn the deck off automatically when the Windows display turns off or sleeps.
+    #[serde(default = "default_true")]
+    pub sleep_with_display: bool,
     /// Plugins the user turned off (UUIDs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_plugins: Vec<String>,
@@ -262,6 +265,10 @@ fn default_brightness() -> u8 {
     80
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for Library {
     fn default() -> Self {
         Self {
@@ -269,6 +276,7 @@ impl Default for Library {
             brightness: default_brightness(),
             sync_rgb_with_windows: false,
             sleep_minutes: 0,
+            sleep_with_display: true,
             obs: Default::default(),
             rotation: 0,
             language: Default::default(),
