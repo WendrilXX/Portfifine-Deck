@@ -81,6 +81,7 @@ pub fn action_text(a: &Action) -> Option<(String, &'static str)> {
         Action::Obs { command: ObsCommand::SetScene { scene } } => (scene.clone(), tr("Nome da cena no OBS")),
         Action::Obs { command: ObsCommand::ToggleMute { input } } => (input.clone(), tr("Nome do áudio no OBS")),
         Action::Discord { command: deckcore::DiscordCommand::JoinVoice { channel } } => (channel.clone(), tr("ID do canal de voz")),
+        Action::Gmail { email } => (email.clone(), "you@gmail.com"),
         _ => return None,
     })
 }
@@ -116,6 +117,7 @@ fn set_action_text(a: &mut Action, text: String) {
         Action::Obs { command: ObsCommand::SetScene { scene } } => *scene = text,
         Action::Obs { command: ObsCommand::ToggleMute { input } } => *input = text,
         Action::Discord { command: deckcore::DiscordCommand::JoinVoice { channel } } => *channel = text.trim().to_string(),
+        Action::Gmail { email } => *email = text.trim().to_string(),
         Action::Mouse { action: MouseAction::MoveTo { x, y } } => {
             if let Some((nx, ny)) = parse_point(&text) {
                 (*x, *y) = (nx, ny);

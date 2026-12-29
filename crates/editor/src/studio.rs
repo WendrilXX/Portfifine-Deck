@@ -3819,6 +3819,48 @@ impl DeckStudio {
                     .child(hint(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")))
                     .into_any_element()
             }
+            Action::Gmail { email } => {
+                let input = self.field(field, cx);
+                let email_for_save = email.clone();
+                let has_creds = winsys::app_dir().is_some_and(|d| d.join("gmail.dat").is_file());
+                let status = if has_creds {
+                    "App Password saved (DPAPI encrypted)"
+                } else {
+                    "Copy your 16-char Google App Password and click Save"
+                };
+                let save_btn = button(SharedString::from(format!("gmail-save-{field:?}")), "Save App Password from clipboard").on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let pass = cx
+                            .read_from_clipboard()
+                            .and_then(|c| c.text())
+                            .unwrap_or_default()
+                            .trim()
+                            .replace(' ', "");
+                        if pass.len() < 12 {
+                            this.show_error("Clipboard does not contain a valid App Password (16 characters).", cx);
+                            return;
+                        }
+                        let payload = serde_json::json!({ "email": email_for_save.trim(), "app_password": pass }).to_string();
+                        if let (Some(dir), Some(sealed)) = (winsys::app_dir(), winsys::dpapi_protect(payload.as_bytes())) {
+                            let _ = std::fs::create_dir_all(&dir);
+                            if let Err(e) = std::fs::write(dir.join("gmail.dat"), sealed) {
+                                this.show_error(format!("Failed to save gmail.dat: {e}"), cx);
+                            } else {
+                                this.show_error("Gmail App Password saved (DPAPI encrypted).", cx);
+                            }
+                        }
+                    }),
+                );
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Gmail address (optional title: {count} {subject})"))
+                    .child(input)
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(status))
+                    .child(save_btn)
+                    .into_any_element()
+            }
             Action::Sound { volume, .. } => {
                 let current = *volume;
                 let input = self.field(field, cx);

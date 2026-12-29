@@ -137,6 +137,7 @@ fn run(action: &Action, ctx: &Ctx) -> Result<(), String> {
             ctx.discord.command(command.clone(), move |e| report(e));
             Ok(())
         }
+        Action::Gmail { .. } => win::open("https://mail.google.com/mail/u/0/#inbox", ""),
     }
 }
 

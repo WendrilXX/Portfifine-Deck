@@ -61,6 +61,11 @@ pub enum Action {
     CloseApp { exe: String },
     /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
     Discord { command: crate::discord::DiscordCommand },
+    /// Native Gmail unread counter (Atom feed + DPAPI App Password); tap opens Gmail.
+    Gmail {
+        #[serde(default)]
+        email: String,
+    },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -223,6 +228,7 @@ impl Action {
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
             Action::Discord { command } => command.label().into(),
+            Action::Gmail { .. } => "Gmail".into(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])
