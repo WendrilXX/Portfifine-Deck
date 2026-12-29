@@ -5028,6 +5028,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "portfifine-mcp"
+version = "0.1.6"
+dependencies = [
+ "deckcore",
+ "serde",
+ "serde_json",
+ "winsys",
+]
+
+[[package]]
 name = "postage"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
