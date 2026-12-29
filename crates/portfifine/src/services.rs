@@ -23,6 +23,7 @@ const TICK: Duration = Duration::from_millis(40);
 const FOREGROUND_POLL: Duration = Duration::from_millis(500);
 const NOW_PLAYING_POLL: Duration = Duration::from_millis(1000);
 const AUDIO_POLL: Duration = Duration::from_millis(500);
+const WEATHER_POLL: Duration = Duration::from_secs(15 * 60);
 const FIFINE_POLL: Duration = Duration::from_secs(3);
 
 /// Starts every service; returns the engine's input queue and the plugin host.
@@ -93,12 +94,14 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
 
     let wants_now_playing = Arc::new(AtomicBool::new(engine.wants_now_playing()));
     let wants_audio = Arc::new(AtomicBool::new(engine.wants_audio()));
+    let weather_city = Arc::new(Mutex::new(engine.weather_city()));
 
     // Engine thread.
     {
         let run = executor.sender();
         let wants = wants_now_playing.clone();
         let wants_audio = wants_audio.clone();
+        let weather_city = weather_city.clone();
         let hub = hub.clone();
         thread::Builder::new()
             .name("engine".into())
@@ -166,6 +169,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
                     }
                     wants.store(engine.wants_now_playing(), Ordering::Relaxed);
                     wants_audio.store(engine.wants_audio(), Ordering::Relaxed);
+                    *weather_city.lock().unwrap() = engine.weather_city();
                 };
                 dispatch(&engine, startup);
                 let mut last_tick = Instant::now();
@@ -193,6 +197,7 @@ pub fn start(hub: Arc<Hub>) -> (Sender<Input>, Option<Arc<Host>>) {
     spawn_fifine_watcher(hub.clone(), in_tx.clone());
     spawn_now_playing(spotify, in_tx.clone(), wants_now_playing);
     spawn_audio_watcher(in_tx.clone(), wants_audio);
+    spawn_weather_watcher(in_tx.clone(), weather_city);
 
     (in_tx, host)
 }
@@ -337,4 +342,49 @@ fn spawn_now_playing(spotify: Arc<Mutex<Option<Spotify>>>, inputs: Sender<Input>
             }
         })
         .expect("spawning now-playing thread");
+}
+
+fn spawn_weather_watcher(inputs: Sender<Input>, city_slot: Arc<Mutex<Option<String>>>) {
+    thread::Builder::new()
+        .name("weather-watch".into())
+        .spawn(move || {
+            let mut cached_geo: Option<(String, f64, f64, String)> = None;
+            let mut last_fetch: Option<Instant> = None;
+            loop {
+                let target_city = city_slot.lock().unwrap().clone();
+                if let Some(city) = target_city {
+                    let city_changed = cached_geo.as_ref().is_none_or(|(c, _, _, _)| c != &city);
+                    let stale = last_fetch.is_none_or(|t| t.elapsed() >= WEATHER_POLL);
+                    if city_changed || stale {
+                        if city_changed {
+                            cached_geo = match crate::weather::geocode(&city) {
+                                Ok((lat, lon, resolved)) => Some((city.clone(), lat, lon, resolved)),
+                                Err(e) => {
+                                    winsys::log::warn(e);
+                                    None
+                                }
+                            };
+                        }
+                        if let Some((_, lat, lon, resolved)) = &cached_geo {
+                            match crate::weather::fetch(*lat, *lon, resolved) {
+                                Ok(state) => {
+                                    last_fetch = Some(Instant::now());
+                                    if inputs.send(Input::Weather(state)).is_err() {
+                                        return;
+                                    }
+                                }
+                                Err(e) => {
+                                    winsys::log::warn(e);
+                                    last_fetch = Some(Instant::now() - WEATHER_POLL + Duration::from_secs(60));
+                                }
+                            }
+                        } else {
+                            last_fetch = Some(Instant::now() - WEATHER_POLL + Duration::from_secs(60));
+                        }
+                    }
+                }
+                thread::sleep(Duration::from_secs(3));
+            }
+        })
+        .expect("spawning weather watcher");
 }

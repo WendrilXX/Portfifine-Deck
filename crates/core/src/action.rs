@@ -61,6 +61,13 @@ pub enum Action {
     CloseApp { exe: String },
     /// Discord voice control (mute, deafen, voice channels) through Discord's command channel.
     Discord { command: crate::discord::DiscordCommand },
+    /// Native weather via Open-Meteo (free, no API key).
+    Weather {
+        #[serde(default)]
+        city: String,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        icons: std::collections::BTreeMap<String, String>,
+    },
     /// An action of a Stream Deck / StreamDock plugin.
     Plugin {
         /// Plugin UUID, e.g. `com.hotspot.VolumeController`.
@@ -82,6 +89,18 @@ fn empty_settings() -> String {
 fn full_volume() -> u8 {
     100
 }
+
+pub const WEATHER_CONDITIONS: [(&str, &str); 9] = [
+    ("clear", "Clear"),
+    ("partly_cloudy", "Partly cloudy"),
+    ("cloudy", "Cloudy"),
+    ("drizzle", "Drizzle"),
+    ("rain", "Rain"),
+    ("showers", "Showers"),
+    ("storm", "Storm"),
+    ("fog", "Fog"),
+    ("snow", "Snow"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -223,6 +242,8 @@ impl Action {
             Action::DeckSleep => tr("Desligar tela").into(),
             Action::CloseApp { exe } if exe.trim().is_empty() => tr("Fechar").into(),
             Action::Discord { command } => command.label().into(),
+            Action::Weather { city, .. } if city.trim().is_empty() => "Weather".into(),
+            Action::Weather { city, .. } => city.trim().to_string(),
             Action::CloseApp { exe } => {
                 let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
                 trf("Fechar {}", &[&(name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name))])
