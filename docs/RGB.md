@@ -6,7 +6,9 @@ The setting is off by default, including when an existing library is loaded.
 
 ## Setup and hardware scope
 
-Verified on AmpliGame D6 revision 1, USB `3142:0007`, firmware `V2.D6.00.002`:
+Verified on:
+- AmpliGame D6 revision 1, USB `3142:0007`, firmware `V2.D6.00.002`
+- AmpliGame D6 revision 2, USB `3142:0060`, firmware `V3.D6.1.009`
 
 1. Double-press the rear RGB button to enter PC lighting mode.
 2. Enable **Sync RGB with Windows** in Portfifine.
@@ -23,8 +25,7 @@ Portfifine does not restore the previous built-in animation.
 
 The editor only shows the option while a deck with this capability is connected.
 
-The capability lives in the driver's revision table. Revision 2 (`3142:0060`) remains disabled
-until this project's implementation is verified on that hardware. Its LCD operation is unchanged.
+The capability lives in the driver's revision table and is enabled for both revision 1 (`3142:0007`) and revision 2 (`3142:0060`). Its LCD operation is unchanged.
 
 ## Implementation
 

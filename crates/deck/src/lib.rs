@@ -62,7 +62,7 @@ static D6_REV2: Spec = Spec {
     product_id: 0x0060,
     name: "AmpliGame D6 (rev. 2)",
     output_payload: 1024,
-    side_rgb: false,
+    side_rgb: true,
     image_size: KEY_IMAGE_SIZE,
     screen_offset_x: SCREEN_OFFSET_X,
 };
@@ -491,7 +491,7 @@ mod tests {
     fn side_rgb_has_native_framing_and_a_verified_revision_gate() {
         let rev1 = Revision::from_product_id(PRODUCT_ID_REV1).unwrap();
         assert!(rev1.supports_side_rgb());
-        assert!(!Revision::LEGACY.supports_side_rgb());
+        assert!(Revision::LEGACY.supports_side_rgb());
         let color = [20, 40, 80];
         let payload = commands::side_rgb(color);
         assert_eq!(payload.len(), 60);
