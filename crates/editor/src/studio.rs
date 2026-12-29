@@ -3819,6 +3819,23 @@ impl DeckStudio {
                     .child(hint(tr("Usa os dispositivos padrão do Windows. A tecla mostra o estado atual, mesmo se mudar por fora (Discord, teclado…).")))
                     .into_any_element()
             }
+            Action::Monitor { metric } => {
+                let mut row = seg_group();
+                for (n, m) in deckcore::MonitorMetric::ALL.into_iter().enumerate() {
+                    let set = set.clone();
+                    row = row.child(
+                        seg(SharedString::from(format!("mon-{field:?}-{n}")), m.label(), *metric == m)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| set(this, Action::Monitor { metric: m }, cx))),
+                    );
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Native hardware metric (CPU/GPU/RAM/Net)"))
+                    .child(div().flex().flex_wrap().child(row))
+                    .into_any_element()
+            }
             Action::Sound { volume, .. } => {
                 let current = *volume;
                 let input = self.field(field, cx);

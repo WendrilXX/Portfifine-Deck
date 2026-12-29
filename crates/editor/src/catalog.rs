@@ -144,6 +144,14 @@ pub fn entries() -> Vec<Entry> {
         tr("Entra num canal de voz escolhido"),
         Action::Discord { command: DiscordCommand::JoinVoice { channel: String::new() } },
     ));
+    for metric in deckcore::MonitorMetric::ALL {
+        v.push(action(
+            System,
+            metric.label(),
+            "Native hardware telemetry (CPU/GPU/RAM/Network)",
+            Action::Monitor { metric },
+        ));
+    }
     for a in MouseAction::PRESETS {
         v.push(action(Mouse, a.label(), tr("Simula o mouse"), Action::Mouse { action: a }));
     }

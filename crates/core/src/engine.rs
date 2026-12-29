@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::action::{Action, AudioCommand, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
+use crate::action::{Action, AudioCommand, MonitorMetric, MultiMode, Nav, SpotifyCommand, Step, MAX_WAIT_MS};
 use crate::obs::{ObsCommand, ObsSettings, ObsStatus};
 use crate::plugin::{PluginKey, PluginUpdate};
 use crate::model::{Appearance, Behavior, KeySlot, Library, Page, TitlePos};
@@ -107,6 +107,18 @@ pub struct Location {
     pub folder: Vec<usize>,
 }
 
+/// Native hardware telemetry shown on Monitor keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MonitorState {
+    pub cpu_usage: u8,
+    pub cpu_temp: Option<u8>,
+    pub gpu_usage: u8,
+    pub gpu_temp: Option<u8>,
+    pub ram_usage: u8,
+    pub net_up_bps: u64,
+    pub net_down_bps: u64,
+}
+
 #[derive(Debug, Clone)]
 pub enum Input {
     KeyDown(usize),
@@ -117,6 +129,7 @@ pub enum Input {
     Foreground(String),
     NowPlaying(Option<NowPlaying>),
     Audio(AudioState),
+    Monitor(MonitorState),
     Discord(crate::discord::DiscordStatus),
     Obs(ObsStatus),
     Plugin(PluginUpdate),
@@ -271,6 +284,7 @@ pub struct Engine {
     /// Time of the input being handled (timer faces need it).
     now: Option<Instant>,
     audio: Option<AudioState>,
+    monitor: Option<MonitorState>,
     discord: crate::discord::DiscordStatus,
     obs: ObsStatus,
     /// What plugins set on their keys (title, image, state), by context.
@@ -304,6 +318,7 @@ impl Engine {
             timers: HashMap::new(),
             now: None,
             audio: None,
+            monitor: None,
             discord: Default::default(),
             obs: ObsStatus::default(),
             plugin_looks: HashMap::new(),
@@ -334,6 +349,10 @@ impl Engine {
     /// True when a visible key shows audio state (worth polling Windows for it).
     pub fn wants_audio(&self) -> bool {
         self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Audio { .. } })))
+    }
+
+    pub fn wants_monitor(&self) -> bool {
+        self.view().keys.iter().flatten().any(|s| matches!(s.tap, Some(Behavior::Action { action: Action::Monitor { .. } })))
     }
 
     /// Makes random multi-actions predictable in tests.
@@ -425,6 +444,12 @@ impl Engine {
             Input::Audio(state) => {
                 if self.audio != Some(state) {
                     self.audio = Some(state);
+                    self.refresh(&mut out);
+                }
+            }
+            Input::Monitor(state) => {
+                if self.monitor.as_ref() != Some(&state) {
+                    self.monitor = Some(state);
                     self.refresh(&mut out);
                 }
             }
@@ -838,7 +863,9 @@ impl Engine {
         // Plugin keys keep going: the plugin's live title and image (setTitle / setImage) go on
         // top of, or replace, the picture (usually the action's default icon).
         let is_plugin = matches!(&slot.tap, Some(Behavior::Action { action: Action::Plugin { .. } }));
-        if let Some(path) = look.icon.as_ref().filter(|_| !is_plugin) {
+        let is_live_overlay = is_plugin
+            || matches!(&slot.tap, Some(Behavior::Action { action: Action::Monitor { .. } }));
+        if let Some(path) = look.icon.as_ref().filter(|_| !is_live_overlay) {
             face.icon = FaceIcon::File(path.clone());
             return face;
         }
@@ -867,7 +894,7 @@ impl Engine {
             Some(Behavior::Navigate { nav: Nav::Back }) => FaceIcon::Back,
             _ => FaceIcon::None,
         };
-        if is_plugin {
+        if is_live_overlay {
             if let Some(path) = &look.icon {
                 face.icon = FaceIcon::File(path.clone());
             }
@@ -936,6 +963,42 @@ impl Engine {
                         face.title = if ok { "✓".into() } else { "⚠".into() };
                         face.title_pos = Some(TitlePos::Middle);
                         face.title_size = Some(48);
+                    }
+                }
+            }
+            Some(Behavior::Action { action: Action::Monitor { metric } }) => {
+                if let Some(m) = &self.monitor {
+                    let up = format_rate(m.net_up_bps);
+                    let down = format_rate(m.net_down_bps);
+                    let value = match metric {
+                        MonitorMetric::CpuUsage => format!("{}%", m.cpu_usage),
+                        MonitorMetric::CpuTemp => match m.cpu_temp {
+                            Some(t) => format!("{t}°C"),
+                            None => "--°C".into(),
+                        },
+                        MonitorMetric::GpuUsage => format!("{}%", m.gpu_usage),
+                        MonitorMetric::GpuTemp => match m.gpu_temp {
+                            Some(t) => format!("{t}°C"),
+                            None => "0°C".into(),
+                        },
+                        MonitorMetric::RamUsage => format!("{}%", m.ram_usage),
+                        MonitorMetric::NetSpeed => format!("{up}\n{down}"),
+                    };
+                    if auto_title {
+                        face.title = value;
+                        face.title_plain = true;
+                        face.title_pos = face.title_pos.or(Some(match metric {
+                            MonitorMetric::GpuUsage | MonitorMetric::GpuTemp => TitlePos::Top,
+                            _ => TitlePos::Middle,
+                        }));
+                    } else if face.title.contains('{') || face.title.contains("\\n") || face.title.contains("/n") {
+                        face.title = face
+                            .title
+                            .replace("{value}", &value)
+                            .replace("{up}", &up)
+                            .replace("{down}", &down)
+                            .replace("\\n", "\n")
+                            .replace("/n", "\n");
                     }
                 }
             }
@@ -1405,6 +1468,17 @@ fn runnable(steps: &[Step]) -> Vec<Step> {
 fn seed() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0x9E37_79B9_7F4A_7C15) | 1
+}
+
+fn format_rate(bytes_per_sec: u64) -> String {
+    let kb = bytes_per_sec as f64 / 1024.0;
+    if kb >= 1024.0 {
+        format!("{:.1}Mb/s", kb / 1024.0)
+    } else if kb >= 100.0 {
+        format!("{:.0}Kb/s", kb)
+    } else {
+        format!("{:.1}Kb/s", kb)
+    }
 }
 
 #[cfg(test)]
